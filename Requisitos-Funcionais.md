@@ -81,8 +81,22 @@ até `APROVADA` — a transição pra `PAGA` depende da integração com o Asaas
 | Financeiro global: totais de saques por status (pendente/aprovado/rejeitado) + condomínios ativos | `admin.service.ts#resumoFinanceiro` |
 | Acesso restrito ao papel `ADMIN` | `admin.routes.ts` — `requireRole('ADMIN')` |
 
+## Frontend
+
+| Tela | Descrição | Código |
+|---|---|---|
+| Catálogo | Grid responsivo, busca por texto e filtro por categoria | [`CatalogoPage.tsx`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/frontend/src/pages/CatalogoPage.tsx) |
+| Publicar item | Formulário de criação (imagem via URL — ainda sem upload de arquivo) | `PublicarItemPage.tsx` |
+| Detalhe do item | Solicitar locação com cálculo de diárias/valor em tempo real; esconde o formulário se o usuário logado for o dono (RN04 refletida na UI) | `ItemDetalhePage.tsx` |
+| Minhas locações | Abas "Como locatário"/"Recebidas"; aprovar/rejeitar em locações pendentes | `MinhasLocacoesPage.tsx` |
+
+Layout responsivo (`components/layout/AppShell.tsx`): nav superior no desktop, barra de navegação
+inferior fixa no mobile. 29 testes (Vitest + Testing Library), cobertura ~60% (meta do playbook: 25%).
+
 ## Pendente
 
 - **Pagamentos (Asaas)** — cobrança PIX/checkout, webhook, fecha o ciclo de locação e valida saldo real
   para saque.
-- **Frontend** além das telas de autenticação — catálogo, publicar item, solicitar locação, chat.
+- **Frontend** dos painéis de síndico/admin, chat da locação (mensagens) e fluxo de saque.
+- **Upload de imagem real** — hoje o cadastro de item só aceita URL; guardar arquivo depende de
+  decidir onde (S3/Cloudinary/disco do servidor).

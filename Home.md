@@ -48,11 +48,11 @@ ambiente privado por condomínio.
 
 ## Status atual
 
-Em desenvolvimento. Módulos entregues até agora: autenticação (cadastro/login por condomínio),
-catálogo de itens, locações (até a aprovação), mensagens em tempo real por locação, solicitação de
-saque, painel do síndico (moradores, locações ativas, PIN do condomínio) e painel do Admin USAI
-(gestão de condomínios, criação de síndicos, financeiro global). O backend cobre a maior parte do RFC
-— só falta o módulo de pagamentos (Asaas). Ver [Requisitos Funcionais](Requisitos-Funcionais) para o
-detalhamento módulo a módulo.
+Em desenvolvimento. Backend cobre a maior parte do RFC: autenticação, catálogo de itens, locações
+(até a aprovação), mensagens em tempo real por locação, solicitação de saque, painel do síndico e
+painel do Admin USAI — só falta o módulo de pagamentos (Asaas). Frontend: telas de autenticação mais
+catálogo, publicar item, detalhe do item com solicitação de locação, e minhas locações (com
+aprovar/rejeitar) — responsivo para mobile e desktop. Ver
+[Requisitos Funcionais](Requisitos-Funcionais) para o detalhamento módulo a módulo.
 
 Repositório: [github.com/gustavovieiira/TCC-USAI2.0](https://github.com/gustavovieiira/TCC-USAI2.0)
