@@ -1,0 +1,71 @@
+# Requisitos Funcionais
+
+Esta página lista os requisitos **já implementados e testados**, com o código onde cada um vive. Ela
+cresce junto com o projeto — só entra aqui o que existe e passa nos testes, não o planejamento
+inteiro da RFC.
+
+> Numeração (RF/RN) conforme a RFC original do projeto. Funcionalidades ainda sem número consolidado
+> nesta Wiki aparecem descritas por nome, a numeração é ajustada conforme reconciliamos com a RFC.
+
+## Autenticação
+
+| Requisito | Descrição | Código |
+|---|---|---|
+| RF01 | Cadastro do morador através de link exclusivo do condomínio | [`auth.service.ts#cadastrarMorador`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/auth/auth.service.ts) |
+| RF02 | Validação do PIN do condomínio no momento do cadastro | mesmo local — `condominio.pin !== input.pin` |
+| RF03 | Login por e-mail e senha, válido para os três perfis (Morador/Síndico/Admin) | `auth.service.ts#login` |
+| RN03 | O PIN é validado apenas no cadastro; não é reutilizado depois do vínculo criado | `auth.service.ts#cadastrarMorador` |
+| RNF08 | Todas as rotas de itens/locações/mensagens/saques exigem token JWT válido | [`authGuard.ts`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/common/authGuard.ts), testado em [`rotas-protegidas.test.ts`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/tests/app/rotas-protegidas.test.ts) |
+
+## Catálogo de itens
+
+| Requisito | Descrição | Código |
+|---|---|---|
+| RF06 | Morador publica item pra locação, vinculado ao próprio condomínio | [`itens.service.ts#criar`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/itens/itens.service.ts) |
+| RF07 | Dono edita ou remove o próprio item (remoção é lógica — `ativo=false` — pra preservar histórico de locações) | `itens.service.ts#atualizar` / `#remover` |
+| RF08 | Catálogo lista apenas itens ativos, com filtro por categoria | `itens.service.ts#listarPorCondominio` |
+| RN02 | Catálogo é escopado por condomínio — morador só vê itens do próprio condomínio | mesmo local — `where: { condominioId }` |
+
+## Locações
+
+| Requisito | Descrição | Código |
+|---|---|---|
+| RF10 | Morador solicita a locação de um item por um período | [`locacoes.service.ts#solicitar`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/locacoes/locacoes.service.ts) |
+| RF11 | Valor total calculado automaticamente (`valorDiaria × dias`) | mesmo local — `calcularDias` |
+| RF12 | Dono do item aprova ou rejeita a solicitação (só enquanto `PENDENTE`) | `locacoes.service.ts#aprovar` / `#rejeitar` |
+| RF14 | Morador acompanha as locações como locatário e como proprietário (duas visões) | `locacoes.service.ts#listarComoLocatario` / `#listarComoProprietario` |
+| RN04 | Dono do item não pode solicitar a locação do próprio item | `locacoes.service.ts#solicitar` |
+| — | Bloqueio de sobreposição de datas: um item não pode ter duas locações no mesmo período | mesmo local — `STATUS_QUE_OCUPAM_PERIODO` |
+
+**Estado atual:** a máquina de estados completa é
+`PENDENTE → APROVADA → PAGA → EM_ANDAMENTO → CONCLUÍDA` (ou `CANCELADA`). Hoje só está implementado
+até `APROVADA` — a transição pra `PAGA` depende da integração com o Asaas (ver
+[Decisões Técnicas](Decisoes-Tecnicas)).
+
+## Mensagens (chat da locação)
+
+| Descrição | Código |
+|---|---|
+| Locatário e proprietário trocam mensagens dentro de uma locação | [`mensagens.service.ts`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/mensagens/mensagens.service.ts) |
+| Histórico via REST (`GET/POST /api/locacoes/:id/mensagens`) | `mensagens.routes.ts` |
+| Envio/recebimento em tempo real via WebSocket | [`realtime/socket.ts`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/realtime/socket.ts) |
+| Só locatário e dono do item têm acesso à conversa | `mensagens.service.ts#verificarParticipante` |
+
+## Saques
+
+| Descrição | Código |
+|---|---|
+| Morador solicita saque informando valor e chave PIX | [`saques.service.ts#solicitar`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/saques/saques.service.ts) |
+| Admin USAI lista, aprova ou rejeita solicitações (`requireRole('ADMIN')`) | `saques.service.ts#aprovar` / `#rejeitar` |
+| Toda decisão do Admin é registrada em log de auditoria | `saques.service.ts#registrarAuditoria` → tabela `LogAuditoria` |
+
+> **Nota:** a aprovação de saque ainda não valida contra o saldo real do usuário (depende dos
+> pagamentos confirmados via Asaas). Ver [Decisões Técnicas](Decisoes-Tecnicas).
+
+## Pendente
+
+- **Painel do Síndico** — gestão do condomínio, moradores e locações ativas.
+- **Painel do Admin USAI** — financeiro global, gestão de condomínios cadastrados.
+- **Pagamentos (Asaas)** — cobrança PIX/checkout, webhook, fecha o ciclo de locação e valida saldo real
+  para saque.
+- **Frontend** além das telas de autenticação — catálogo, publicar item, solicitar locação, chat.
