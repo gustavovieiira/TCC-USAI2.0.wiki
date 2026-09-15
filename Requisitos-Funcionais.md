@@ -71,13 +71,18 @@ até `APROVADA` — a transição pra `PAGA` depende da integração com o Asaas
 | Síndico gerencia o PIN de acesso do condomínio | `sindico.service.ts#atualizarPin` |
 | Acesso restrito ao papel `SINDICO` | `sindico.routes.ts` — `requireRole('SINDICO')` |
 
-> **Nota:** ainda não existe endpoint pra criar/promover um usuário a síndico — depende do painel do
-> Admin USAI (M6).
+## Painel do Admin USAI
+
+| Descrição | Código |
+|---|---|
+| Admin cadastra novos condomínios na plataforma (nome, link de acesso, PIN) | [`admin.service.ts#criarCondominio`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/admin/admin.service.ts) |
+| Admin lista e ativa/desativa condomínios cadastrados | `admin.service.ts#listarCondominios` / `#atualizarCondominio` |
+| Admin cria a conta de síndico de um condomínio (não há autocadastro para esse papel) | `admin.service.ts#criarSindico` |
+| Financeiro global: totais de saques por status (pendente/aprovado/rejeitado) + condomínios ativos | `admin.service.ts#resumoFinanceiro` |
+| Acesso restrito ao papel `ADMIN` | `admin.routes.ts` — `requireRole('ADMIN')` |
 
 ## Pendente
 
-- **Painel do Admin USAI** — financeiro global, gestão de condomínios cadastrados (incluindo criar
-  síndicos).
 - **Pagamentos (Asaas)** — cobrança PIX/checkout, webhook, fecha o ciclo de locação e valida saldo real
   para saque.
 - **Frontend** além das telas de autenticação — catálogo, publicar item, solicitar locação, chat.
