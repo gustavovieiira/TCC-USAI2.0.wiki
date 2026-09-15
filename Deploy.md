@@ -27,6 +27,23 @@ O seed cria um condomínio de teste (`residencial-jardim-europa`, PIN `1234`) �
 > `docker-compose.override.yml` local (gitignorado) remapeando a porta do serviço `mysql` — não é
 > necessário mexer no `docker-compose.yml` do repositório.
 
+## Observabilidade (Prometheus + Grafana)
+
+```bash
+docker compose up -d prometheus grafana
+```
+
+- Prometheus: http://localhost:9090 — já vem configurado (`infra/prometheus.yml`) apontando pro
+  backend (`backend:3000`, o nome do serviço Docker).
+- Grafana: http://localhost:3001 (login padrão `admin`/`admin`) — o datasource do Prometheus e o
+  dashboard "USAI Backend — Visão Geral" já vêm provisionados automaticamente (arquivos em
+  `infra/grafana/`), sem precisar configurar nada na UI.
+
+> **Atenção:** o alvo `backend:3000` do Prometheus só existe quando o backend também roda como
+> container Docker (`docker compose up -d` incluindo o serviço `backend`). Se você estiver rodando o
+> backend localmente via `npm run dev` (fluxo descrito acima), o Prometheus não vai conseguir raspar
+> as métricas — é uma lacuna conhecida, ainda sem solução definitiva (ver `docs/progresso.md`).
+
 ## Pendente: ambiente produtivo em nuvem
 
 O playbook do Portfólio exige a aplicação hospedada em um provedor de nuvem real com controle sobre a
