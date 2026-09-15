@@ -90,14 +90,18 @@ até `APROVADA` — a transição pra `PAGA` depende da integração com o Asaas
 | Detalhe do item | Solicitar locação com cálculo de diárias/valor em tempo real; esconde o formulário se o usuário logado for o dono (RN04 refletida na UI) | `ItemDetalhePage.tsx` |
 | Minhas locações | Abas "Como locatário"/"Recebidas"; aprovar/rejeitar em locações pendentes; link para o chat de cada locação | `MinhasLocacoesPage.tsx` |
 | Chat da locação | Histórico via REST + envio/recebimento em tempo real via WebSocket (Socket.IO) | `MensagensLocacaoPage.tsx`, `lib/socket.ts` |
+| Saques (morador) | Solicitar saque (valor + chave PIX) e ver histórico próprio com status/motivo | `SaquesPage.tsx` |
+| Painel do síndico | Dados do condomínio (link, PIN editável), moradores e locações ativas | `SindicoPage.tsx` |
+| Painel do Admin USAI | Abas Financeiro (resumo + aprovar/rejeitar saques), Condomínios (cadastrar/ativar), Síndicos (criar conta) | `AdminPage.tsx` |
 
-Layout responsivo (`components/layout/AppShell.tsx`): nav superior no desktop, barra de navegação
-inferior fixa no mobile. 29 testes (Vitest + Testing Library), cobertura ~60% (meta do playbook: 25%).
+Navegação e o dashboard (`components/layout/AppShell.tsx`, `pages/DashboardPage.tsx`) são
+**baseados no papel do usuário** — cada um vê só as telas do próprio papel (`RoleRoute` redireciona
+se não bate). Layout responsivo: nav superior no desktop, barra de navegação inferior fixa no mobile.
+57 testes (Vitest + Testing Library), cobertura ~80% (meta do playbook: 25%).
 
 ## Pendente
 
 - **Pagamentos (Asaas)** — cobrança PIX/checkout, webhook, fecha o ciclo de locação e valida saldo real
   para saque.
-- **Frontend** dos painéis de síndico/admin e do fluxo de saque.
 - **Upload de imagem real** — hoje o cadastro de item só aceita URL; guardar arquivo depende de
   decidir onde (S3/Cloudinary/disco do servidor).
