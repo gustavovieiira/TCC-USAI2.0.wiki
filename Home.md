@@ -49,8 +49,9 @@ ambiente privado por condomínio.
 ## Status atual
 
 Em desenvolvimento. Módulos entregues até agora: autenticação (cadastro/login por condomínio),
-catálogo de itens, locações (até a aprovação), mensagens em tempo real por locação e solicitação de
-saque. Pagamentos (Asaas) e os painéis de síndico/admin ainda estão pendentes — ver
-[Requisitos Funcionais](Requisitos-Funcionais) para o detalhamento módulo a módulo.
+catálogo de itens, locações (até a aprovação), mensagens em tempo real por locação, solicitação de
+saque e painel do síndico (moradores, locações ativas, PIN do condomínio). Pagamentos (Asaas) e o
+painel do Admin USAI ainda estão pendentes — ver [Requisitos Funcionais](Requisitos-Funcionais) para o
+detalhamento módulo a módulo.
 
 Repositório: [github.com/gustavovieiira/TCC-USAI2.0](https://github.com/gustavovieiira/TCC-USAI2.0)

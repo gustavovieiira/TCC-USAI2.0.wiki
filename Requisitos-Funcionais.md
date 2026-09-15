@@ -62,10 +62,22 @@ até `APROVADA` — a transição pra `PAGA` depende da integração com o Asaas
 > **Nota:** a aprovação de saque ainda não valida contra o saldo real do usuário (depende dos
 > pagamentos confirmados via Asaas). Ver [Decisões Técnicas](Decisoes-Tecnicas).
 
+## Painel do síndico
+
+| Descrição | Código |
+|---|---|
+| Síndico lista os moradores vinculados ao próprio condomínio | [`sindico.service.ts#listarMoradores`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/sindico/sindico.service.ts) |
+| Síndico acompanha as locações ativas do condomínio | `sindico.service.ts#listarLocacoesAtivas` |
+| Síndico gerencia o PIN de acesso do condomínio | `sindico.service.ts#atualizarPin` |
+| Acesso restrito ao papel `SINDICO` | `sindico.routes.ts` — `requireRole('SINDICO')` |
+
+> **Nota:** ainda não existe endpoint pra criar/promover um usuário a síndico — depende do painel do
+> Admin USAI (M6).
+
 ## Pendente
 
-- **Painel do Síndico** — gestão do condomínio, moradores e locações ativas.
-- **Painel do Admin USAI** — financeiro global, gestão de condomínios cadastrados.
+- **Painel do Admin USAI** — financeiro global, gestão de condomínios cadastrados (incluindo criar
+  síndicos).
 - **Pagamentos (Asaas)** — cobrança PIX/checkout, webhook, fecha o ciclo de locação e valida saldo real
   para saque.
 - **Frontend** além das telas de autenticação — catálogo, publicar item, solicitar locação, chat.
