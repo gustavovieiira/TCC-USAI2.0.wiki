@@ -86,7 +86,7 @@ até `APROVADA` — a transição pra `PAGA` depende da integração com o Asaas
 | Tela | Descrição | Código |
 |---|---|---|
 | Catálogo | Grid responsivo, busca por texto e filtro por categoria | [`CatalogoPage.tsx`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/frontend/src/pages/CatalogoPage.tsx) |
-| Publicar item | Formulário de criação (imagem via URL — ainda sem upload de arquivo) | `PublicarItemPage.tsx` |
+| Publicar item | Formulário de criação com upload de foto de verdade (JPEG/PNG/WebP, disco local via Multer) | `PublicarItemPage.tsx`, `apps/backend/src/modules/itens/upload.middleware.ts` |
 | Detalhe do item | Solicitar locação com cálculo de diárias/valor em tempo real; esconde o formulário se o usuário logado for o dono (RN04 refletida na UI) | `ItemDetalhePage.tsx` |
 | Minhas locações | Abas "Como locatário"/"Recebidas"; aprovar/rejeitar em locações pendentes; link para o chat de cada locação | `MinhasLocacoesPage.tsx` |
 | Chat da locação | Histórico via REST + envio/recebimento em tempo real via WebSocket (Socket.IO) | `MensagensLocacaoPage.tsx`, `lib/socket.ts` |
@@ -103,5 +103,3 @@ se não bate). Layout responsivo: nav superior no desktop, barra de navegação 
 
 - **Pagamentos (Asaas)** — cobrança PIX/checkout, webhook, fecha o ciclo de locação e valida saldo real
   para saque.
-- **Upload de imagem real** — hoje o cadastro de item só aceita URL; guardar arquivo depende de
-  decidir onde (S3/Cloudinary/disco do servidor).

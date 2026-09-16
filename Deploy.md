@@ -55,3 +55,7 @@ Plano (a confirmar): build das imagens Docker já existentes
 (`apps/backend/Dockerfile`, `apps/frontend/Dockerfile`) publicadas via o pipeline de CI/CD
 (`.github/workflows/ci.yml`), rodando num VPS/instância de nuvem com MySQL gerenciado ou em container
 próprio, atrás de HTTPS.
+
+**Atenção pro dia do deploy:** o upload de fotos de item (`POST /api/itens/upload-imagem`) grava em
+disco local (`apps/backend/uploads/`, configurável via env `UPLOADS_DIR`) — precisa de um **volume
+persistente** montado nesse caminho, senão as fotos somem a cada novo deploy/restart do container.
