@@ -49,10 +49,12 @@ ambiente privado por condomínio.
 ## Status atual
 
 Em desenvolvimento. Backend cobre a maior parte do RFC: autenticação, catálogo de itens, locações
-(até a aprovação), mensagens em tempo real por locação, solicitação de saque, painel do síndico e
-painel do Admin USAI — só falta o módulo de pagamentos (Asaas). **Frontend agora cobre o mesmo
-conjunto**: catálogo, publicar item, solicitar locação, minhas locações, chat em tempo real, saques,
-e os painéis de síndico e Admin USAI — navegação baseada no papel do usuário, responsivo para mobile
-e desktop. Ver [Requisitos Funcionais](Requisitos-Funcionais) para o detalhamento módulo a módulo.
+(até a aprovação), mensagens em tempo real por locação, solicitação de saque, painel do síndico,
+painel do Admin USAI, o Mural (feed único do condomínio, estilo rede social, com moderação do
+síndico) e conversas privadas efêmeras abertas a partir do Mural (7 dias) — só falta o módulo de
+pagamentos (Asaas). **Frontend agora cobre o mesmo conjunto**: catálogo, publicar item, solicitar
+locação, minhas locações, chat em tempo real, saques, Mural, conversas privadas, e os painéis de
+síndico e Admin USAI — navegação baseada no papel do usuário, responsivo para mobile e desktop. Ver
+[Requisitos Funcionais](Requisitos-Funcionais) para o detalhamento módulo a módulo.
 
 Repositório: [github.com/gustavovieiira/TCC-USAI2.0](https://github.com/gustavovieiira/TCC-USAI2.0)

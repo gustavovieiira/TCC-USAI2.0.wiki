@@ -62,6 +62,33 @@ até `APROVADA` — a transição pra `PAGA` depende da integração com o Asaas
 > **Nota:** a aprovação de saque ainda não valida contra o saldo real do usuário (depende dos
 > pagamentos confirmados via Asaas). Ver [Decisões Técnicas](Decisoes-Tecnicas).
 
+## Mural (feed único do condomínio)
+
+> Funcionalidade sem numeração RF própria — adicionada depois da RFC original, a partir de um pedido
+> direto de uso. Pensada como um feed estilo rede social (Twitter/X): um único fluxo de posts, não
+> páginas separadas por tipo de conteúdo.
+
+| Descrição | Código |
+|---|---|
+| Qualquer morador, síndico ou admin publica um post — tipo `AVISO` (post livre, sem status) ou `PEDIDO` (pedido de ajuda, com status `ABERTO`/`ATENDIDO`) | [`mural.service.ts#criarPost`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/mural/mural.service.ts) |
+| Qualquer morador do condomínio pode comentar — **comentários são públicos**, não mensagens privadas (decisão consciente, diferente do chat de locação) | `mural.service.ts#responder` |
+| Só o autor do post pode marcar um `PEDIDO` como atendido | `mural.service.ts#marcarAtendido` — `ForbiddenError` para quem não é autor ou pra posts do tipo `AVISO` |
+| Autor pode excluir o próprio post; **síndico pode excluir qualquer post do próprio condomínio** (moderação) | `mural.service.ts#excluir` |
+| Posts e comentários sempre escopados por `condominioId` (mesmo padrão RN02); Admin USAI (sem condomínio próprio) precisa informar explicitamente pra qual condomínio o post é | `mural.service.ts#resolverCondominioId` |
+
+## Conversas privadas (chat efêmero a partir do Mural)
+
+> Também sem numeração RF própria. Pedido direto de uso: "abrir um chat com a pessoa, deixar o
+> chat lá por no máximo 7 dias".
+
+| Descrição | Código |
+|---|---|
+| Abre (ou reaproveita) um chat 1:1 com o autor de um post ou de um comentário do Mural | [`conversas.service.ts#abrirOuContinuar`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/conversas/conversas.service.ts) |
+| Busca por nome entre todos os moradores/síndico do condomínio, pra abrir uma conversa sem precisar de um post de origem | `conversas.service.ts#listarUsuariosDoCondominio` |
+| Efêmero por design: expira 7 dias após a criação e é **apagado de vez** (não só ocultado) — checagem em toda operação + varredura periódica global (`server.ts`) | `conversas.service.ts#expirarAntigas` |
+| Envio/recebimento em tempo real via WebSocket, no mesmo servidor do chat de locação (salas `conversa:<id>`) | [`realtime/socket.ts`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/realtime/socket.ts) |
+| Escopado por condomínio; só os dois participantes têm acesso | `conversas.service.ts#buscarEVerificarOuFalhar` |
+
 ## Painel do síndico
 
 | Descrição | Código |
@@ -91,13 +118,17 @@ até `APROVADA` — a transição pra `PAGA` depende da integração com o Asaas
 | Minhas locações | Abas "Como locatário"/"Recebidas"; aprovar/rejeitar em locações pendentes; link para o chat de cada locação | `MinhasLocacoesPage.tsx` |
 | Chat da locação | Histórico via REST + envio/recebimento em tempo real via WebSocket (Socket.IO) | `MensagensLocacaoPage.tsx`, `lib/socket.ts` |
 | Saques (morador) | Solicitar saque (valor + chave PIX) e ver histórico próprio com status/motivo | `SaquesPage.tsx` |
+| Mural | Feed único estilo rede social — composer "o que está acontecendo?" (toggle Post/Preciso de ajuda), avatar, selo de papel (Síndico/Admin), tempo relativo, comentários públicos, "marcar como atendido" e exclusão (autor ou síndico) | `MuralPage.tsx`, `PostDetalhePage.tsx`, `features/mural/PostCard.tsx` |
+| Conversas | Chat privado 1:1 aberto a partir do Mural (`ConversarButton` no post ou no comentário) ou por busca direta por nome; lista "Minhas conversas" com prévia e prazo de expiração; chat em tempo real via WebSocket | `MinhasConversasPage.tsx`, `ConversaPage.tsx`, `features/conversas/` |
 | Painel do síndico | Dados do condomínio (link, PIN editável), moradores e locações ativas | `SindicoPage.tsx` |
 | Painel do Admin USAI | Abas Financeiro (resumo + aprovar/rejeitar saques), Condomínios (cadastrar/ativar), Síndicos (criar conta) | `AdminPage.tsx` |
 
-Navegação e o dashboard (`components/layout/AppShell.tsx`, `pages/DashboardPage.tsx`) são
-**baseados no papel do usuário** — cada um vê só as telas do próprio papel (`RoleRoute` redireciona
-se não bate). Layout responsivo: nav superior no desktop, barra de navegação inferior fixa no mobile.
-57 testes (Vitest + Testing Library), cobertura ~80% (meta do playbook: 25%).
+Navegação (`components/layout/AppShell.tsx`) é **baseada no papel do usuário** — cada um vê só as
+telas do próprio papel (`RoleRoute` redireciona se não bate). O **Mural é a página inicial** de
+morador e síndico — `homeRouteFor(papel)` (`lib/authStorage.ts`) resolve pra onde vai o login, o
+clique no logo "USAI" e o fallback do `RoleRoute` (Admin USAI, que ainda não acessa o Mural, cai no
+próprio painel). Layout responsivo: nav superior no desktop, barra de navegação inferior fixa no
+mobile. 104 testes (Vitest + Testing Library), cobertura ~80% (meta do playbook: 25%).
 
 ## Pendente
 
