@@ -1,59 +1,38 @@
 # Arquitetura
 
-Diagramas C4. O nível de contexto e o de containers refletem o que está implementado hoje; o nível de
-componentes será adicionado conforme os módulos que faltam (síndico, admin, pagamentos) forem
-implementados.
+Diagramas C4 — as mesmas 3 figuras da RFC (Seção 5.1, Figuras 27-29), não uma versão redesenhada.
+Cópia idêntica também em [`docs/architecture/`](https://github.com/gustavovieiira/TCC-USAI2.0/tree/main/docs/architecture)
+no repositório principal.
 
 ## Nível 1 — Contexto
 
 Quem usa a USAI e com quais sistemas externos ela conversa.
 
-```mermaid
-C4Context
-    title USAI — Diagrama de Contexto
+![Diagrama C4 — Nível 1: Diagrama de Contexto](img/c4-contexto.png)
 
-    Person(morador, "Morador", "Anuncia, solicita e aluga itens dentro do condomínio")
-    Person(sindico, "Síndico", "Gerencia acesso e visibilidade das locações do condomínio")
-    Person(admin, "Admin USAI", "Controla o financeiro global e os condomínios cadastrados")
-
-    System(usai, "USAI", "Plataforma web de locação de itens ociosos entre moradores de condomínio")
-
-    System_Ext(asaas, "Asaas", "Gateway de pagamentos: cobrança PIX/checkout e webhooks (planejado)")
-
-    Rel(morador, usai, "Usa", "HTTPS")
-    Rel(sindico, usai, "Usa", "HTTPS")
-    Rel(admin, usai, "Usa", "HTTPS")
-    Rel(usai, asaas, "Gera cobranças e recebe confirmação de pagamento", "REST/Webhook")
-```
+*Figura 27: Diagrama C4 — Nível 1: Diagrama de Contexto*
 
 ## Nível 2 — Containers
 
-Como a USAI é dividida por dentro hoje: uma SPA, uma API que também fala WebSocket, um banco
-relacional e a stack de observabilidade — tudo orquestrado via Docker Compose.
+Como a USAI é dividida por dentro: frontend, backend, banco de dados e a integração externa com o
+Asaas.
 
-```mermaid
-C4Container
-    title USAI — Diagrama de Containers
+![Diagrama C4 — Nível 2: Diagrama de Containers](img/c4-containers.png)
 
-    Person(morador, "Morador / Síndico / Admin")
+*Figura 28: Diagrama C4 — Nível 2: Diagrama de Containers*
 
-    System_Boundary(usai, "USAI") {
-        Container(spa, "Frontend SPA", "React + Vite + TypeScript + Tailwind", "Telas de autenticação hoje; catálogo/locações/chat em construção")
-        Container(api, "Backend API", "Node.js + Express + TypeScript", "REST (auth, itens, locações, mensagens, saques) + WebSocket (Socket.IO) no mesmo processo")
-        ContainerDb(db, "MySQL", "MySQL 8 + Prisma ORM", "Condominios, Users, Itens, Locacoes, Mensagens, SolicitacaoSaque, LogAuditoria")
-        Container(prom, "Prometheus", "Prometheus", "Coleta métricas HTTP expostas em /metrics")
-        Container(graf, "Grafana", "Grafana", "Dashboards sobre as métricas do Prometheus")
-    }
+## Nível 3 — Componentes
 
-    System_Ext(asaas, "Asaas", "Gateway de pagamentos (planejado)")
+Os componentes internos do Backend API e como se relacionam.
 
-    Rel(morador, spa, "Usa", "HTTPS")
-    Rel(spa, api, "Consome API REST e conecta ao WebSocket", "JSON / WebSocket, JWT")
-    Rel(api, db, "Lê e escreve", "Prisma / SQL")
-    Rel(prom, api, "Coleta métricas", "GET /metrics")
-    Rel(graf, prom, "Consulta métricas", "PromQL")
-    Rel(api, asaas, "Cobrança e webhook de confirmação", "REST/Webhook")
-```
+![Diagrama C4 — Nível 3: Diagrama de Componentes](img/c4-componentes.png)
+
+*Figura 29: Diagrama C4 — Nível 3: Diagrama de Componentes*
+
+> **Nota:** este é o modelo original da RFC. O código atual organiza as mesmas responsabilidades em
+> módulos por domínio (`auth`, `itens`, `locacoes`, `mensagens`, `saques`, `sindico`, `admin`) mais
+> `mural` e `conversas`, adicionados depois da RFC — sem correspondência direta nesta figura. Ver
+> [Requisitos Funcionais](Requisitos-Funcionais) para o mapeamento módulo a módulo com o código.
 
 ## Organização do backend
 
