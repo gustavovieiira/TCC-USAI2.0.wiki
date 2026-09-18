@@ -55,12 +55,15 @@ até `APROVADA` — a transição pra `PAGA` depende da integração com o Asaas
 
 | Descrição | Código |
 |---|---|
-| Morador solicita saque informando valor e chave PIX | [`saques.service.ts#solicitar`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/saques/saques.service.ts) |
-| Admin USAI lista, aprova ou rejeita solicitações (`requireRole('ADMIN')`) | `saques.service.ts#aprovar` / `#rejeitar` |
+| Morador solicita saque informando valor e chave PIX — **rejeitado se passar do saldo disponível** | [`saques.service.ts#solicitar`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/saques/saques.service.ts) |
+| Saldo líquido calculado dinamicamente: soma das locações pagas ao dono, menos o que já foi sacado (Aprovado) e o que está em análise (Pendente) — nunca fica negativo, recalculado dentro de uma transação a cada solicitação | `saques.service.ts#calcularSaldo` / `#solicitar` — endpoint `GET /api/saques/saldo` |
+| Admin USAI lista, aprova ou rejeita solicitações (`requireRole('ADMIN')`), com nome de quem solicitou | `saques.service.ts#aprovar` / `#rejeitar` / `#listarTodas` |
+| Rejeição de saque restaura o saldo automaticamente — não existe um número de saldo armazenado pra "corrigir", ele é sempre recalculado | `saques.service.ts#calcularSaldo` |
 | Toda decisão do Admin é registrada em log de auditoria | `saques.service.ts#registrarAuditoria` → tabela `LogAuditoria` |
 
-> **Nota:** a aprovação de saque ainda não valida contra o saldo real do usuário (depende dos
-> pagamentos confirmados via Asaas). Ver [Decisões Técnicas](Decisoes-Tecnicas).
+> **Nota:** o cálculo e a validação de saldo já estão prontos e testados, mas como nenhuma locação
+> chega hoje ao status `PAGA` sem o webhook do Asaas, o saldo mostrado na prática é sempre R$ 0,00 até
+> o módulo de pagamentos existir. Ver [Decisões Técnicas](Decisoes-Tecnicas).
 
 ## Mural (feed único do condomínio)
 
@@ -121,14 +124,17 @@ até `APROVADA` — a transição pra `PAGA` depende da integração com o Asaas
 | Mural | Feed único estilo rede social — composer "o que está acontecendo?" (toggle Post/Preciso de ajuda), avatar, selo de papel (Síndico/Admin), tempo relativo, comentários públicos, "marcar como atendido" e exclusão (autor ou síndico) | `MuralPage.tsx`, `PostDetalhePage.tsx`, `features/mural/PostCard.tsx` |
 | Conversas | Chat privado 1:1 aberto a partir do Mural (`ConversarButton` no post ou no comentário) ou por busca direta por nome; lista "Minhas conversas" com prévia e prazo de expiração; chat em tempo real via WebSocket | `MinhasConversasPage.tsx`, `ConversaPage.tsx`, `features/conversas/` |
 | Painel do síndico | Dados do condomínio (link, PIN editável), moradores e locações ativas | `SindicoPage.tsx` |
-| Painel do Admin USAI | Abas Financeiro (resumo + aprovar/rejeitar saques), Condomínios (cadastrar/ativar), Síndicos (criar conta) | `AdminPage.tsx` |
+| Painel do Admin USAI | Abas Financeiro (resumo + aprovar/rejeitar saques, com nome do solicitante), Condomínios (cadastrar/ativar), Síndicos (criar conta) | `AdminPage.tsx` |
+| Perfil | Dados da conta (nome, e-mail, apartamento, papel) e um dashboard de indicadores por papel — saldo/itens/locações pro morador, moradores/locações ativas pro síndico, condomínios/saques pendentes pro admin. Acessado pelo chip no header; "Sair" mora aqui, não solto no header | `PerfilPage.tsx` |
 
 Navegação (`components/layout/AppShell.tsx`) é **baseada no papel do usuário** — cada um vê só as
-telas do próprio papel (`RoleRoute` redireciona se não bate). O **Mural é a página inicial** de
-morador e síndico — `homeRouteFor(papel)` (`lib/authStorage.ts`) resolve pra onde vai o login, o
-clique no logo "USAI" e o fallback do `RoleRoute` (Admin USAI, que ainda não acessa o Mural, cai no
-próprio painel). Layout responsivo: nav superior no desktop, barra de navegação inferior fixa no
-mobile. 104 testes (Vitest + Testing Library), cobertura ~80% (meta do playbook: 25%).
+telas do próprio papel (`RoleRoute` redireciona se não bate), mais `/perfil`, comum a todos. O
+**Mural é a página inicial** de morador e síndico — `homeRouteFor(papel)` (`lib/authStorage.ts`)
+resolve pra onde vai o login, o clique no logo "USAI" e o fallback do `RoleRoute` (Admin USAI, que
+ainda não acessa o Mural, cai no próprio painel). Layout responsivo: nav superior no desktop, barra
+de navegação inferior fixa no mobile. Identidade visual própria — ver
+[Decisões Técnicas](Decisoes-Tecnicas). 109 testes (Vitest + Testing Library), cobertura ~84%
+(meta do playbook: 25%).
 
 ## Pendente
 

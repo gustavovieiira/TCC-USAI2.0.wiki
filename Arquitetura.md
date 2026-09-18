@@ -72,5 +72,7 @@ Camada `common/` (`apps/backend/src/common/`) concentra o que é transversal: cl
 logger (Winston), erros de domínio tipados (`AppError`/`NotFoundError`/`ForbiddenError`/...),
 middleware central de tratamento de erro, guarda de autenticação JWT + RBAC (`authGuard`/`requireRole`).
 
-Módulos implementados até agora: `auth`, `itens`, `locacoes`, `mensagens`, `saques`. Mais detalhes de
-cada um em [Requisitos Funcionais](Requisitos-Funcionais).
+Módulos implementados até agora: `auth`, `itens`, `locacoes`, `mensagens`, `saques`, `sindico`,
+`admin`, `mural` e `conversas` (estes dois últimos sem numeração própria na RFC original — ver
+[Requisitos Funcionais](Requisitos-Funcionais)). Mais detalhes de cada um em
+[Requisitos Funcionais](Requisitos-Funcionais).

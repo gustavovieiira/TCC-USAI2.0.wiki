@@ -58,3 +58,41 @@ regra de negócio via testes + chamadas diretas (curl / cliente WebSocket) antes
 O guard `requireRole(...papeis)` existia desde o M0 mas só passou a ser usado a partir do módulo de
 saques (rotas de avaliação — aprovar/rejeitar — exclusivas do papel `ADMIN`). É o primeiro módulo do
 projeto com controle de acesso por papel, não só por dono do recurso.
+
+## Identidade visual própria em vez de tema genérico
+
+O visual inicial (paleta azul/cinza, cantos arredondados, spinner circular) tinha cara de "SaaS
+genérico" — o oposto do que o playbook pede ("interface genérica ou desorganizada" é item de
+"o que deve ser evitado"). A solução: um sistema de design próprio, batizado internamente de
+"o mural da portaria, não o dashboard" — paleta terracota/jade sobre papel, tipografia serifada
+(Zilla Slab) pra títulos, avatares quadrados com hash de cor por nome, e principalmente um motivo
+visual assinatura (o "canto recortado", um `clip-path` aplicado via plugin Tailwind próprio a quase
+todo componente que "segura conteúdo"). Estados vazios ganharam texto de primeira pessoa
+("O mural tá em branco hoje") em vez de mensagens genéricas de sistema.
+
+## Saldo de saque calculado dinamicamente, nunca armazenado
+
+`SaquesService.calcularSaldo` soma as locações pagas ao dono (`PAGA`/`EM_ANDAMENTO`/`CONCLUIDA`) e
+subtrai o que já foi sacado (`APROVADO`) e o que está em análise (`PENDENTE`) — não existe uma coluna
+"saldo" na tabela `User` pra manter sincronizada. Vantagem: rejeitar um saque "restaura" o saldo de
+graça (é só matemática, não uma escrita a mais que alguém possa esquecer), e aprovar um saque não
+precisa de nenhum passo extra de "debitar". `solicitar` recalcula o saldo dentro de uma transação
+Prisma (`$transaction`) pra que duas solicitações simultâneas não consigam, juntas, passar do saldo
+real disponível.
+
+## Auditoria de isolamento entre condomínios (RNF06)
+
+Antes de mexer em qualquer coisa nova envolvendo dados sensíveis, foi feita uma auditoria dedicada:
+conferido que `condominioId` nunca é lido de `req.body`/`query`/`params` em nenhum controller (sempre
+vem do JWT assinado pelo servidor), que toda busca por id combina `id + condominioId` no mesmo
+`where`, e que o servidor de WebSocket reaplica a mesma checagem antes de deixar um socket entrar
+numa sala. Nenhuma violação encontrada. A única exceção — Admin USAI pode postar no mural de qualquer
+condomínio informando o id — só é alcançável por contas com papel `ADMIN`, que nunca têm
+`condominioId` fixo.
+
+## Menu de conta como página, não dropdown
+
+A primeira versão do chip de conta no header abria um pequeno dropdown com nome/e-mail/"Sair". Virou
+uma página própria (`/perfil`) por dois motivos: o dropdown escondia informação que valia a pena
+mostrar de verdade (saldo, contadores por papel), e uma página é mais simples de manter do que um
+componente com `useEffect` de clique-fora e z-index pra gerenciar.
