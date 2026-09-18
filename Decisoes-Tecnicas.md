@@ -96,3 +96,22 @@ A primeira versão do chip de conta no header abria um pequeno dropdown com nome
 uma página própria (`/perfil`) por dois motivos: o dropdown escondia informação que valia a pena
 mostrar de verdade (saldo, contadores por papel), e uma página é mais simples de manter do que um
 componente com `useEffect` de clique-fora e z-index pra gerenciar.
+
+## Remoção de morador é lógica (soft delete), assim como item e condomínio
+
+Quando o síndico remove um morador, o registro vira `User.ativo=false` em vez de ser apagado — mesmo
+padrão já usado em `Item.ativo` e `Condominio.ativo`. Um morador removido pode ter itens publicados,
+locações no histórico e mensagens trocadas; apagar o registro quebraria essas referências. Login e
+refresh de token passam a rejeitar contas inativas com 401; o registro só some de `listarMoradores`.
+
+## Notificação de conversa nova exige sala pessoal, não só a sala da conversa
+
+A primeira versão do aviso em tempo real de "chegou mensagem" reaproveitava a sala socket.io por
+conversa (`conversa:<id>`) que o chat já usava — cada cliente entrava nela via `conversa:entrar` ao
+carregar a lista de conversas existentes. Isso falha exatamente no caso mais comum: a **primeira**
+mensagem de uma conversa **nova**, porque quem recebe nunca entrou numa sala que não existia até
+aquele momento. A correção foi dar a cada socket uma sala pessoal (`usuario:<id>`), entrada
+automaticamente na conexão, e transmitir toda mensagem privada pra essa sala além da sala da conversa
+(`realtime/socket.ts`, `ConversasService.buscarOutroParticipanteId`). Achado testando manualmente com
+dois usuários (um deles simulado por script, sem UI) antes de considerar a feature pronta — não é um
+caso hipotético, é o fluxo real de "alguém te manda a primeira mensagem".

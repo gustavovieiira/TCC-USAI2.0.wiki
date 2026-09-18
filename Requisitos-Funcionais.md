@@ -91,6 +91,7 @@ até `APROVADA` — a transição pra `PAGA` depende da integração com o Asaas
 | Efêmero por design: expira 7 dias após a criação e é **apagado de vez** (não só ocultado) — checagem em toda operação + varredura periódica global (`server.ts`) | `conversas.service.ts#expirarAntigas` |
 | Envio/recebimento em tempo real via WebSocket, no mesmo servidor do chat de locação (salas `conversa:<id>`) | [`realtime/socket.ts`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/realtime/socket.ts) |
 | Escopado por condomínio; só os dois participantes têm acesso | `conversas.service.ts#buscarEVerificarOuFalhar` |
+| Notificação chega mesmo numa conversa recém-criada: todo socket entra numa sala pessoal (`usuario:<id>`) ao conectar, e o envio transmite pra essa sala além da sala da conversa — sem isso, quem recebe a primeira mensagem de um chat novo só via o aviso depois de recarregar a página | `realtime/socket.ts`, `conversas.service.ts#buscarOutroParticipanteId` |
 
 ## Painel do síndico
 
@@ -99,6 +100,7 @@ até `APROVADA` — a transição pra `PAGA` depende da integração com o Asaas
 | Síndico lista os moradores vinculados ao próprio condomínio | [`sindico.service.ts#listarMoradores`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/sindico/sindico.service.ts) |
 | Síndico acompanha as locações ativas do condomínio | `sindico.service.ts#listarLocacoesAtivas` |
 | Síndico gerencia o PIN de acesso do condomínio | `sindico.service.ts#atualizarPin` |
+| Síndico remove um morador quando precisar — remoção lógica (`User.ativo=false`), preserva itens/locações/mensagens já existentes e bloqueia login futuro | `sindico.service.ts#removerMorador` |
 | Acesso restrito ao papel `SINDICO` | `sindico.routes.ts` — `requireRole('SINDICO')` |
 
 ## Painel do Admin USAI
@@ -125,7 +127,7 @@ até `APROVADA` — a transição pra `PAGA` depende da integração com o Asaas
 | Conversas | Chat privado 1:1 aberto a partir do Mural (`ConversarButton` no post ou no comentário) ou por busca direta por nome; lista "Minhas conversas" com prévia e prazo de expiração; chat em tempo real via WebSocket | `MinhasConversasPage.tsx`, `ConversaPage.tsx`, `features/conversas/` |
 | Painel do síndico | Dados do condomínio (link, PIN editável), moradores e locações ativas | `SindicoPage.tsx` |
 | Painel do Admin USAI | Abas Financeiro (resumo + aprovar/rejeitar saques, com nome do solicitante), Condomínios (cadastrar/ativar), Síndicos (criar conta) | `AdminPage.tsx` |
-| Perfil | Dados da conta (nome, e-mail, apartamento, papel) e um dashboard de indicadores por papel — saldo/itens/locações pro morador, moradores/locações ativas pro síndico, condomínios/saques pendentes pro admin. Acessado pelo chip no header; "Sair" mora aqui, não solto no header | `PerfilPage.tsx` |
+| Perfil | Dados da conta (nome, e-mail, apartamento, papel), edição do próprio nome/apartamento, e um dashboard de indicadores por papel — saldo/itens/locações pro morador, moradores/locações ativas pro síndico, condomínios/saques pendentes pro admin. Acessado pelo chip no header; "Sair" mora aqui, não solto no header | `PerfilPage.tsx`, `AuthService.atualizarPerfil` |
 
 Navegação (`components/layout/AppShell.tsx`) é **baseada no papel do usuário** — cada um vê só as
 telas do próprio papel (`RoleRoute` redireciona se não bate), mais `/perfil`, comum a todos. O
