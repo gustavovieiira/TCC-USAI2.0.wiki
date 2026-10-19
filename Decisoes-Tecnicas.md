@@ -31,7 +31,7 @@ sem depender de conta em serviço externo.
 
 ## Chat em tempo real via WebSocket reaproveitando o JWT do REST
 
-O módulo de mensagens (`apps/backend/src/modules/mensagens/`) expõe o histórico via REST, mas o
+O módulo de conversas (`apps/backend/src/modules/conversas/`) expõe o histórico via REST, mas o
 envio/recebimento ao vivo é via Socket.IO
 ([`realtime/socket.ts`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/realtime/socket.ts)).
 Em vez de inventar um esquema de autenticação novo pro socket, o handshake usa o mesmo JWT de acesso
@@ -50,11 +50,13 @@ valor fica na conta da plataforma; o dono pede saque e o Admin aprova e paga for
 saque que já existia, sem mudança. Descartamos o split/subconta automática do Asaas porque exigiria
 que cada morador passasse por cadastro (KYC) no Asaas, e nada disso existe no modelo de dados.
 
-**Taxa de 10%, aplicada só no saldo.** O locatário paga o valor cheio da locação; o desconto de 10% só
-entra no cálculo do saldo sacável (`TAXA_PLATAFORMA` em `locacoes.service.ts`, usada em
-`saques.service.ts`) — o dono vê 90%. Como o saldo já era sempre calculado e nunca armazenado, a taxa
-não exigiu nenhuma coluna nova. O valor é arredondado a centavos antes de descontar saques pra não
-vazar erro de ponto flutuante.
+**Taxa de 10%, gravada na locação.** O locatário paga o valor cheio da locação; o dono vê 90%
+(`TAXA_PLATAFORMA` e `calcularRepasse` em `locacoes.service.ts`). A primeira versão recalculava
+`valorTotal × 0,9` na hora; ao montar o extrato ficou claro que isso faria o histórico mudar
+retroativamente se a taxa mudasse. Hoje taxa e líquido são **gravados na locação** quando o pagamento
+confirma (`taxaPlataforma`/`valorLiquido`, com backfill das locações já pagas), e o saldo é a soma do
+líquido gravado — a mesma lógica de uma nota fiscal: o valor do momento da venda não muda. O líquido
+é arredondado a centavos e a taxa é a diferença, então taxa + líquido sempre fecham com o valor pago.
 
 ## Backend antes do frontend (a partir do M4)
 
@@ -82,13 +84,67 @@ todo componente que "segura conteúdo"). Estados vazios ganharam texto de primei
 
 ## Saldo de saque calculado dinamicamente, nunca armazenado
 
-`SaquesService.calcularSaldo` soma as locações pagas ao dono (`PAGA`/`EM_ANDAMENTO`/`CONCLUIDA`) e
-subtrai o que já foi sacado (`APROVADO`) e o que está em análise (`PENDENTE`) — não existe uma coluna
-"saldo" na tabela `User` pra manter sincronizada. Vantagem: rejeitar um saque "restaura" o saldo de
-graça (é só matemática, não uma escrita a mais que alguém possa esquecer), e aprovar um saque não
-precisa de nenhum passo extra de "debitar". `solicitar` recalcula o saldo dentro de uma transação
-Prisma (`$transaction`) pra que duas solicitações simultâneas não consigam, juntas, passar do saldo
-real disponível.
+`SaquesService.calcularSaldo` soma o líquido (`valorLiquido`, gravado em cada locação paga) e subtrai
+o que já foi aprovado/pago (`APROVADO` e `PAGO`) e o que está em análise (`PENDENTE`) — não existe uma
+coluna "saldo" na tabela `User` pra manter sincronizada. Vantagem: rejeitar um saque "restaura" o
+saldo de graça (é só matemática, não uma escrita a mais que alguém possa esquecer), e aprovar um saque
+não precisa de nenhum passo extra de "debitar". O valor sai do saldo **na aprovação**, não só quando o
+PIX é transferido: assim ninguém consegue pedir de novo o mesmo dinheiro enquanto o Admin ainda não
+pagou. `solicitar` recalcula o saldo dentro de uma transação Prisma (`$transaction`) pra que duas
+solicitações simultâneas não consigam, juntas, passar do saldo real disponível. O extrato usa os
+mesmos números (mesmo `valorLiquido`), então tela de extrato e saldo nunca divergem.
+
+## Saque em duas etapas: aprovar e depois marcar como pago
+
+Antes, "aprovado" e "pago" eram a mesma coisa: o Admin aprovava e fazia o PIX por fora, mas o usuário
+não tinha como saber se o dinheiro já tinha saído. O estado `PAGO` (com `pagoEm`) separa as duas
+coisas: o Admin aprova, transfere o PIX e clica em "Marcar como pago", o que avisa o usuário e libera o
+recibo. A migration converteu os saques `APROVADO` antigos em `PAGO` (eram "aprovado e pago por fora"),
+senão ficariam eternamente "aguardando o PIX". Toda ação é auditada em `LogAuditoria`.
+
+## Confirmação de pagamento por webhook **e** por conferência periódica
+
+O webhook do Asaas exige uma URL pública; no ambiente de desenvolvimento (rede corporativa que
+bloqueia túneis como o ngrok) ele simplesmente não chega. Em vez de contornar o bloqueio, o backend
+ganhou uma conferência periódica: a cada 30 s consulta no Asaas (`GET /payments/{id}`) as cobranças
+pendentes das últimas 2 semanas e confirma as já recebidas. `confirmarPagamento` já era idempotente
+(`updateMany` guardado por status), então webhook e conferência convivem sem risco de confirmar duas
+vezes — no deploy o webhook dá a resposta imediata e a conferência é a rede de segurança caso ele
+falhe ou atrase. Só liga com `ASAAS_API_KEY` configurada e nunca roda duas conferências ao mesmo
+tempo. Validado ponta a ponta no sandbox real (cobrança criada, PIX pago, locação virando `PAGA`,
+saldo refletindo a taxa).
+
+## Notificações persistidas que nunca derrubam a ação principal
+
+Cada ação relevante gera uma `Notificacao` gravada (sino + página) e empurrada ao vivo pela sala
+pessoal do Socket.IO. Duas decisões: (1) `NotificacoesService#notificar` **nunca lança** — a
+notificação é consequência de algo que já deu certo (um pagamento confirmado não pode "desfazer"
+porque o aviso falhou), então uma falha vira log; (2) os services recebem o `NotificacoesService` como
+dependência **opcional**, o que manteve os testes antigos verdes sem alteração e permitiu testar cada
+aviso (quem recebe, tipo e texto) separadamente. Notificação de outra pessoa responde 404, não 403, pra
+não vazar que ela existe. Mensagens de chat ficam de fora de propósito (seriam ruído) — têm o contador
+de não lidas por conversa.
+
+## Chat da locação e do Mural unificados, com não lidas gravadas
+
+O chat da locação nasceu como um módulo próprio (`Mensagem`, rotas e eventos de socket à parte), com um
+segundo chat — o do Mural — ao lado. Nos testes de usabilidade ficou claro que o usuário esperava ver
+todas as mensagens num lugar só. O chat da locação virou uma `ConversaPrivada` com `locacaoId` único e
+`expiraEm` opcional (sem expiração), criada na primeira vez que alguém abre a conversa
+(`upsert` por `locacaoId`, que evita duplicar se os dois clicarem juntos). Um único tipo de sala de
+socket, um único histórico, uma única lista. A migration copiou o histórico (mesmos ids e datas) antes
+de apagar a tabela antiga. O "não lido" também deixou de viver só na memória do navegador: cada
+participante tem um `LidoEm` na conversa, e não lidas = mensagens do outro depois dele — sobrevive a
+recarregar a página e a trocar de aparelho.
+
+## Recibo pela impressão do navegador, sem biblioteca de PDF
+
+Os cards de saque e de aluguel abrem os detalhes e geram recibo. Em vez de uma biblioteca de PDF (mais
+uma dependência pra manter), "Gerar recibo" chama `window.print()` com CSS de impressão que esconde
+tudo menos o bloco do recibo — o diálogo do navegador já permite salvar em PDF. O card clicável
+ignora cliques nos controles internos (botão, campo, formulário) e existe também um botão explícito
+"Ver detalhes" pro teclado e leitores de tela; o fundo do modal só fecha quando o clique é nele mesmo
+(corrige os avisos S6848 do SonarCloud sem perder acessibilidade).
 
 ## Auditoria de isolamento entre condomínios (RNF06)
 

@@ -30,8 +30,9 @@ Os componentes internos do Backend API e como se relacionam.
 *Figura 29: Diagrama C4 — Nível 3: Diagrama de Componentes*
 
 > **Nota:** este é o modelo original da RFC. O código atual organiza as mesmas responsabilidades em
-> módulos por domínio (`auth`, `itens`, `locacoes`, `mensagens`, `saques`, `sindico`, `admin`) mais
-> `mural` e `conversas`, adicionados depois da RFC — sem correspondência direta nesta figura. Ver
+> módulos por domínio (`auth`, `itens`, `locacoes`, `saques`, `sindico`, `admin`) mais `mural`,
+> `conversas` (que absorveu o antigo módulo `mensagens`), `pagamentos` e `notificacoes`, adicionados
+> depois da RFC — sem correspondência direta nesta figura. Ver
 > [Requisitos Funcionais](Requisitos-Funcionais) para o mapeamento módulo a módulo com o código.
 
 ## Organização do backend
@@ -51,7 +52,8 @@ Camada `common/` (`apps/backend/src/common/`) concentra o que é transversal: cl
 logger (Winston), erros de domínio tipados (`AppError`/`NotFoundError`/`ForbiddenError`/...),
 middleware central de tratamento de erro, guarda de autenticação JWT + RBAC (`authGuard`/`requireRole`).
 
-Módulos implementados até agora: `auth`, `itens`, `locacoes`, `mensagens`, `saques`, `sindico`,
-`admin`, `mural` e `conversas` (estes dois últimos sem numeração própria na RFC original — ver
-[Requisitos Funcionais](Requisitos-Funcionais)). Mais detalhes de cada um em
+Módulos implementados até agora: `auth`, `itens`, `locacoes`, `pagamentos`, `saques`, `sindico`,
+`admin`, `mural`, `conversas` e `notificacoes` (os quatro últimos sem numeração própria na RFC
+original — ver [Requisitos Funcionais](Requisitos-Funcionais)). O chat da locação vive em
+`conversas` (antes era o módulo `mensagens`). Mais detalhes de cada um em
 [Requisitos Funcionais](Requisitos-Funcionais).

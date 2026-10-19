@@ -15,7 +15,7 @@ inteiro da RFC.
 | RF02 | Validação do PIN do condomínio no momento do cadastro | mesmo local — `condominio.pin !== input.pin` |
 | RF03 | Login por e-mail e senha, válido para os três perfis (Morador/Síndico/Admin) | `auth.service.ts#login` |
 | RN03 | O PIN é validado apenas no cadastro; não é reutilizado depois do vínculo criado | `auth.service.ts#cadastrarMorador` |
-| RNF08 | Todas as rotas de itens/locações/mensagens/saques exigem token JWT válido | [`authGuard.ts`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/common/authGuard.ts), testado em [`rotas-protegidas.test.ts`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/tests/app/rotas-protegidas.test.ts) |
+| RNF08 | Todas as rotas de itens/locações/conversas/saques/notificações exigem token JWT válido | [`authGuard.ts`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/common/authGuard.ts), testado em [`rotas-protegidas.test.ts`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/tests/app/rotas-protegidas.test.ts) |
 
 ## Catálogo de itens
 
@@ -53,8 +53,10 @@ transição automática.
 | Quando o Asaas confirma o PIX (eventos `PAYMENT_CONFIRMED` ou `PAYMENT_RECEIVED`), a locação vai pra `PAGA` e o `Pagamento` fica `PAGO` | `pagamentos.service.ts#confirmarPagamento` — `POST /api/webhooks/asaas` |
 | No mesmo instante, toda outra locação `PENDENTE`/`APROVADA` do mesmo item com período sobreposto é **cancelada automaticamente** — quem pagou primeiro leva o item | mesmo local, dentro da mesma transação |
 | Webhook protegido por token (`ASAAS_WEBHOOK_TOKEN`, header `asaas-access-token`) e idempotente: a mesma notificação entregue duas vezes não altera nada na segunda | `pagamentos.controller.ts#asaasWebhookController` |
-| **Taxa da plataforma de 10%**: o locatário paga o valor cheio, o dono vê 90% como saldo sacável | `TAXA_PLATAFORMA` em `locacoes.service.ts`, aplicada em `saques.service.ts#calcularSaldo` |
-| O dono recebe pelo saque manual que já existia (Admin aprova e paga fora do app) — o Asaas não faz split nem subconta | `saques.service.ts` |
+| **Taxa da plataforma de 10%**: o locatário paga o valor cheio, o dono vê 90% como saldo sacável. Taxa e valor líquido são **gravados na locação** no instante em que o pagamento confirma (`taxaPlataforma`/`valorLiquido`), então o histórico não muda se a taxa mudar um dia | `TAXA_PLATAFORMA` e `calcularRepasse` em `locacoes.service.ts`, gravados em `pagamentos.service.ts#confirmarPagamento` |
+| O dono recebe pelo saque manual (Admin aprova, transfere o PIX por fora e marca como pago no painel) — o Asaas não faz split nem subconta | `saques.service.ts` — ver [Saques](#saques) |
+| **Conferência periódica (rede de segurança do webhook):** a cada 30 s o backend consulta no Asaas as cobranças pendentes das últimas 2 semanas e confirma as já pagas. Idempotente com o webhook — se os dois chegarem, só o primeiro tem efeito. Só liga quando `ASAAS_API_KEY` está configurada | `pagamentos.service.ts#conferirPendentes`, `asaas.client.ts#buscarCobranca`, intervalo em `server.ts` |
+| Cada ponto do fluxo gera [notificação](#notificações): pagamento confirmado (locatário e dono), locação cancelada por outro pagamento, reembolso pendente (locatário e Admin) | `pagamentos.service.ts` |
 | **Atualização em tempo real, sem botão de atualizar:** quem pagou vê a locação virar `Paga` e quem perdeu a corrida vê `Cancelada` na hora, pela sala pessoal do Socket.IO (evento `locacao:atualizada`) | `realtime/emitter.ts`, `useLocacaoAtualizada.ts` |
 
 **Limitação conhecida (pagamento órfão):** se duas pessoas pagam quase no mesmo segundo, a que perde a
@@ -62,29 +64,53 @@ corrida teve o dinheiro recebido pelo Asaas mas a locação já foi cancelada. O
 como `PAGO_ORFAO` e um erro é logado, para o Admin reembolsar manualmente pelo painel do Asaas — não há
 estorno automático nesta versão. Ver [Decisões Técnicas](Decisoes-Tecnicas).
 
-## Mensagens (chat da locação)
+## Conversas (chat da locação e do Mural, num só lugar)
+
+> O chat da locação deixou de ser um módulo à parte: hoje é uma `ConversaPrivada` ligada à locação
+> (`locacaoId`), e aparece na mesma página de Conversas das conversas abertas pelo Mural.
 
 | Descrição | Código |
 |---|---|
-| Locatário e proprietário trocam mensagens dentro de uma locação | [`mensagens.service.ts`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/mensagens/mensagens.service.ts) |
-| Histórico via REST (`GET/POST /api/locacoes/:id/mensagens`) | `mensagens.routes.ts` |
-| Envio/recebimento em tempo real via WebSocket | [`realtime/socket.ts`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/realtime/socket.ts) |
-| Só locatário e dono do item têm acesso à conversa | `mensagens.service.ts#verificarParticipante` |
+| Locatário e dono do item trocam mensagens sobre a locação: o botão **Mensagens** em Minhas locações abre (criando na primeira vez) o chat da locação na página de Conversas. Uma conversa por locação (`locacaoId` único, `upsert` evita duplicar se os dois clicarem juntos) | [`conversas.service.ts#abrirPorLocacao`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/conversas/conversas.service.ts) — `POST /api/conversas/locacao/:locacaoId` |
+| Só quem participa da locação (e só dentro do próprio condomínio) acessa; Admin (sem condomínio) recebe 403 | mesmo local |
+| O chat da locação **não expira** (dura enquanto a locação existe); a conversa aberta pelo Mural continua expirando em 7 dias | `expiraEm` opcional em `ConversaPrivada` |
+| Lista única "Conversas": locações e Mural juntos, a mais recente primeiro, cada uma com a legenda do tipo ("Locação · Projetor" ou "expira em X dias") | `conversas.service.ts#listarMinhas`, `MinhasConversasPage.tsx` |
+| **Não lidas gravadas no servidor** (`participanteALidoEm`/`participanteBLidoEm`): contador por conversa e bolinha do menu sobrevivem a recarregar a página e a trocar de aparelho. Abrir a conversa (ou receber mensagem com ela aberta) marca como lida; quem envia já fica lido até ali | `conversas.service.ts#marcarComoLida` / `#contarNaoLidas` — `POST /api/conversas/:id/lida`, `GET /api/conversas/nao-lidas` |
+| Envio/recebimento em tempo real via WebSocket, uma sala por conversa (`conversa:<id>`) + sala pessoal por usuário | [`realtime/socket.ts`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/realtime/socket.ts) |
+| A migration converteu o histórico do chat antigo: uma conversa por locação que tinha mensagens, com os mesmos ids e datas | `prisma/migrations/*_chat_unificado` |
 
 ## Saques
+
+O saque tem **duas etapas do Admin**: decidir (aprovar/rejeitar) e depois confirmar que o PIX foi
+transferido. Estados: `PENDENTE → APROVADO | REJEITADO`, e `APROVADO → PAGO`.
 
 | Descrição | Código |
 |---|---|
 | Morador solicita saque informando valor e chave PIX — **rejeitado se passar do saldo disponível** | [`saques.service.ts#solicitar`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/saques/saques.service.ts) |
-| Saldo líquido calculado dinamicamente: soma das locações pagas ao dono, menos o que já foi sacado (Aprovado) e o que está em análise (Pendente) — nunca fica negativo, recalculado dentro de uma transação a cada solicitação | `saques.service.ts#calcularSaldo` / `#solicitar` — endpoint `GET /api/saques/saldo` |
-| Admin USAI lista, aprova ou rejeita solicitações (`requireRole('ADMIN')`), com nome de quem solicitou | `saques.service.ts#aprovar` / `#rejeitar` / `#listarTodas` |
-| Rejeição de saque restaura o saldo automaticamente — não existe um número de saldo armazenado pra "corrigir", ele é sempre recalculado | `saques.service.ts#calcularSaldo` |
-| Toda decisão do Admin é registrada em log de auditoria | `saques.service.ts#registrarAuditoria` → tabela `LogAuditoria` |
+| Saldo líquido: soma do `valorLiquido` gravado nas locações pagas, menos saques `APROVADO`/`PAGO` e menos os `PENDENTE` — nunca negativo, recalculado dentro de uma transação a cada solicitação. O valor sai do saldo **na aprovação**, antes do PIX ser transferido, pra ninguém sacar duas vezes | `saques.service.ts#calcularSaldo` — `GET /api/saques/saldo` |
+| Admin USAI lista, aprova ou rejeita (com motivo) solicitações, com nome e condomínio de quem pediu | `saques.service.ts#aprovar` / `#rejeitar` / `#listarTodas` |
+| **Admin marca como pago** depois de transferir o PIX: grava `pagoEm`, avisa o usuário e o saque aparece como "Pago" no extrato dele | `saques.service.ts#marcarComoPago` — `POST /api/saques/:id/pagar` |
+| Rejeição restaura o saldo automaticamente — não há saldo armazenado pra "corrigir" | `saques.service.ts#calcularSaldo` |
+| Toda decisão do Admin (aprovar, rejeitar, pagar) é registrada em log de auditoria | `saques.service.ts#registrarAuditoria` → `LogAuditoria` |
+| **Extrato do usuário**: o que **entrou** (aluguel recebido: quem pagou, valor bruto − taxa = líquido, período), o que **saiu** (saques: em análise / aprovado / pago / rejeitado com motivo, chave PIX mascarada) e, numa seção à parte, o que ele **pagou** como locatário (com "aguardando reembolso" no pagamento órfão). Do outro morador só sai o nome — nunca e-mail, CPF ou chave PIX | `saques.service.ts#extrato` — `GET /api/saques/extrato` |
+| Resumo no topo do extrato: disponível, já recebi, já saquei, aprovado a caminho e em análise — os números batem com o saldo porque os dois usam o mesmo `valorLiquido` | `ExtratoDTO.resumo` |
 
-> **Nota:** o saldo é a soma das locações pagas (`PAGA`/`EM_ANDAMENTO`/`CONCLUIDA`) **já com a taxa
-> da plataforma de 10% descontada** — R$ 100 de locação viram R$ 90 sacáveis. Uma locação passa a
-> contar no saldo no momento em que o Asaas confirma o pagamento. Ver [Pagamentos](#pagamentos-m3--asaas)
-> e [Decisões Técnicas](Decisoes-Tecnicas).
+> **Nota:** o saldo soma locações `PAGA`/`EM_ANDAMENTO`/`CONCLUIDA` **já com a taxa de 10%
+> descontada** (R$ 100 de locação viram R$ 90 sacáveis), a partir do instante em que o Asaas confirma
+> o pagamento. Ver [Pagamentos](#pagamentos-m3--asaas) e [Decisões Técnicas](Decisoes-Tecnicas).
+
+## Notificações
+
+> Pedido dos testes de usabilidade: "para cada ação uma notificação". Avisos persistidos (sino +
+> página), não só efêmeros.
+
+| Descrição | Código |
+|---|---|
+| Aviso gravado (`Notificacao`: tipo, título, mensagem, link pra tela do assunto, lida/não lida) e empurrado ao vivo pela sala pessoal do Socket.IO (`notificacao:nova`) | [`notificacoes.service.ts`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/notificacoes/notificacoes.service.ts), `realtime/emitter.ts` |
+| Quem avisa quem: pedido de locação → dono; aprovada/recusada → locatário; pagamento confirmado → locatário e dono (com líquido e taxa); concorrente cancelado → locatário; pagamento órfão → locatário e Admins; saque pedido → Admins; saque aprovado/rejeitado/**pago** → quem pediu; resposta no seu post do Mural → autor | `locacoes.service.ts`, `pagamentos.service.ts`, `saques.service.ts`, `mural.service.ts` |
+| `GET /api/notificacoes`, `POST /:id/lida`, `POST /ler-todas` — sempre escopados pelo usuário do token; a de outra pessoa responde 404 | `notificacoes.controller.ts` |
+| Falha ao criar a notificação **nunca derruba** a ação que a originou (vira log) | `NotificacoesService#notificar` |
+| Notificações com mais de 30 dias são apagadas (varredura de hora em hora) | `NotificacoesService#removerAntigas`, `server.ts` |
 
 ## Mural (feed único do condomínio)
 
@@ -100,17 +126,18 @@ estorno automático nesta versão. Ver [Decisões Técnicas](Decisoes-Tecnicas).
 | Autor pode excluir o próprio post; **síndico pode excluir qualquer post do próprio condomínio** (moderação) | `mural.service.ts#excluir` |
 | Posts e comentários sempre escopados por `condominioId` (mesmo padrão RN02); Admin USAI (sem condomínio próprio) precisa informar explicitamente pra qual condomínio o post é | `mural.service.ts#resolverCondominioId` |
 
-## Conversas privadas (chat efêmero a partir do Mural)
+## Conversas privadas do Mural (chat efêmero)
 
 > Também sem numeração RF própria. Pedido direto de uso: "abrir um chat com a pessoa, deixar o
-> chat lá por no máximo 7 dias".
+> chat lá por no máximo 7 dias". Aparecem na mesma lista do chat das locações — ver
+> [Conversas](#conversas-chat-da-locação-e-do-mural-num-só-lugar).
 
 | Descrição | Código |
 |---|---|
-| Abre (ou reaproveita) um chat 1:1 com o autor de um post ou de um comentário do Mural | [`conversas.service.ts#abrirOuContinuar`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/conversas/conversas.service.ts) |
+| Abre (ou reaproveita) um chat 1:1 com o autor de um post ou de um comentário do Mural (nunca reaproveita o chat de uma locação) | [`conversas.service.ts#abrirOuContinuar`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/conversas/conversas.service.ts) |
 | Busca por nome entre todos os moradores/síndico do condomínio, pra abrir uma conversa sem precisar de um post de origem | `conversas.service.ts#listarUsuariosDoCondominio` |
 | Efêmero por design: expira 7 dias após a criação e é **apagado de vez** (não só ocultado) — checagem em toda operação + varredura periódica global (`server.ts`) | `conversas.service.ts#expirarAntigas` |
-| Envio/recebimento em tempo real via WebSocket, no mesmo servidor do chat de locação (salas `conversa:<id>`) | [`realtime/socket.ts`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/realtime/socket.ts) |
+| Envio/recebimento em tempo real via WebSocket, no mesmo servidor (salas `conversa:<id>`) | [`realtime/socket.ts`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/realtime/socket.ts) |
 | Escopado por condomínio; só os dois participantes têm acesso | `conversas.service.ts#buscarEVerificarOuFalhar` |
 | Notificação chega mesmo numa conversa recém-criada: todo socket entra numa sala pessoal (`usuario:<id>`) ao conectar, e o envio transmite pra essa sala além da sala da conversa — sem isso, quem recebe a primeira mensagem de um chat novo só via o aviso depois de recarregar a página | `realtime/socket.ts`, `conversas.service.ts#buscarOutroParticipanteId` |
 
@@ -131,7 +158,7 @@ estorno automático nesta versão. Ver [Decisões Técnicas](Decisoes-Tecnicas).
 | Admin cadastra novos condomínios na plataforma (nome, link de acesso, PIN) | [`admin.service.ts#criarCondominio`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/admin/admin.service.ts) |
 | Admin lista e ativa/desativa condomínios cadastrados | `admin.service.ts#listarCondominios` / `#atualizarCondominio` |
 | Admin cria a conta de síndico de um condomínio (não há autocadastro para esse papel) | `admin.service.ts#criarSindico` |
-| Financeiro global: totais de saques por status (pendente/aprovado/rejeitado) + condomínios ativos | `admin.service.ts#resumoFinanceiro` |
+| Financeiro global: totais de saques por status (pendente / aprovado a pagar / pago / rejeitado) + condomínios ativos | `admin.service.ts#resumoFinanceiro` |
 | Acesso restrito ao papel `ADMIN` | `admin.routes.ts` — `requireRole('ADMIN')` |
 
 ## Frontend
@@ -141,13 +168,13 @@ estorno automático nesta versão. Ver [Decisões Técnicas](Decisoes-Tecnicas).
 | Catálogo | Grid responsivo, busca por texto e filtro por categoria | [`CatalogoPage.tsx`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/frontend/src/pages/CatalogoPage.tsx) |
 | Publicar item | Formulário de criação com upload de foto de verdade (JPEG/PNG/WebP, disco local via Multer) | `PublicarItemPage.tsx`, `apps/backend/src/modules/itens/upload.middleware.ts` |
 | Detalhe do item | Solicitar locação com cálculo de diárias/valor em tempo real; esconde o formulário se o usuário logado for o dono (RN04 refletida na UI) | `ItemDetalhePage.tsx` |
-| Minhas locações | Abas "Como locatário"/"Recebidas"; aprovar/rejeitar em locações pendentes; link para o chat de cada locação | `MinhasLocacoesPage.tsx` |
-| Chat da locação | Histórico via REST + envio/recebimento em tempo real via WebSocket (Socket.IO) | `MensagensLocacaoPage.tsx`, `lib/socket.ts` |
-| Saques (morador) | Solicitar saque (valor + chave PIX) e ver histórico próprio com status/motivo | `SaquesPage.tsx` |
+| Minhas locações | Abas "Como locatário"/"Recebidas"; aprovar/rejeitar em locações pendentes; pagar via PIX; botão **Mensagens** que abre o chat da locação em Conversas; recarrega sozinha quando chega aviso | `MinhasLocacoesPage.tsx` |
+| Saques e extrato (morador) | Resumo (disponível / recebi / saquei / a caminho / em análise); abas **Extrato** (entradas em verde, saídas em vermelho, conta bruto − taxa = líquido, quem pagou) e **Pedir saque**; seção "O que você pagou". Listas com rolagem; **cada card abre os detalhes e gera recibo** | `SaquesPage.tsx`, `features/saques/detalhes.ts` |
+| Notificações | Sino no header com contador de não lidas (todos os papéis), aviso no canto ao chegar uma nova e página `/notificacoes` (marcar uma ou todas como lidas; clicar abre a tela do assunto) | `NotificacoesBell.tsx`, `NotificacoesPage.tsx`, `features/notificacoes/` |
 | Mural | Feed único estilo rede social — composer "o que está acontecendo?" (toggle Post/Preciso de ajuda), avatar, selo de papel (Síndico/Admin), tempo relativo, comentários públicos, "marcar como atendido" e exclusão (autor ou síndico) | `MuralPage.tsx`, `PostDetalhePage.tsx`, `features/mural/PostCard.tsx` |
-| Conversas | Chat privado 1:1 aberto a partir do Mural (`ConversarButton` no post ou no comentário) ou por busca direta por nome; lista "Minhas conversas" com prévia e prazo de expiração; chat em tempo real via WebSocket | `MinhasConversasPage.tsx`, `ConversaPage.tsx`, `features/conversas/` |
+| Conversas | Um só lugar para os chats das locações e os abertos pelo Mural (`ConversarButton` ou busca por nome): prévia, contador de não lidas, legenda do tipo, chat em tempo real via WebSocket; a conversa de locação mostra o item e leva pra Locações | `MinhasConversasPage.tsx`, `ConversaPage.tsx`, `features/conversas/` |
 | Painel do síndico | Dados do condomínio (link, PIN editável), moradores e locações ativas | `SindicoPage.tsx` |
-| Painel do Admin USAI | Abas Financeiro (resumo + aprovar/rejeitar saques, com nome do solicitante), Condomínios (cadastrar/ativar), Síndicos (criar conta) | `AdminPage.tsx` |
+| Painel do Admin USAI | Abas Financeiro (resumo; saques em três blocos — pendentes: aprovar/rejeitar → aprovados: **marcar como pago** → histórico com rolagem, sempre com o nome de quem pediu; cards abrem detalhes/recibo), Condomínios (cadastrar/ativar), Síndicos (criar conta) | `AdminPage.tsx`, `components/ui/DetalheModal.tsx` |
 | Perfil | Dados da conta (nome, e-mail, apartamento, papel), edição do próprio nome/apartamento/CPF, e um dashboard de indicadores por papel — saldo/itens/locações pro morador, moradores/locações ativas pro síndico, condomínios/saques pendentes pro admin. Acessado pelo chip no header; "Sair" mora aqui, não solto no header | `PerfilPage.tsx`, `AuthService.atualizarPerfil` |
 
 Navegação (`components/layout/AppShell.tsx`) é **baseada no papel do usuário** — cada um vê só as
@@ -156,11 +183,21 @@ telas do próprio papel (`RoleRoute` redireciona se não bate), mais `/perfil`, 
 resolve pra onde vai o login, o clique no logo "USAI" e o fallback do `RoleRoute` (Admin USAI, que
 ainda não acessa o Mural, cai no próprio painel). Layout responsivo: nav superior no desktop, barra
 de navegação inferior fixa no mobile. Identidade visual própria — ver
-[Decisões Técnicas](Decisoes-Tecnicas). 116 testes (Vitest + Testing Library), cobertura ~84%
-(meta do playbook: 25%).
+[Decisões Técnicas](Decisoes-Tecnicas). 165 testes (Vitest + Testing Library); o backend tem 329 testes (Jest + Supertest) e o
+SonarCloud mantém o quality gate verde com cobertura de código novo acima de 85% (meta do playbook:
+25%).
+
+### Recibo e detalhes
+
+Clicar num card de saque, aluguel recebido ou aluguel pago abre uma janela com todos os dados
+(solicitante, condomínio, chave PIX — completa pro Admin, mascarada pro usuário —, valores, período,
+data de cada etapa, motivo da rejeição e protocolo). **Gerar recibo** usa a impressão do navegador com
+CSS de impressão (`@media print` em `index.css`): só o bloco do recibo sai, e o próprio diálogo permite
+salvar em PDF — sem biblioteca extra. Só operação concluída (saque pago, aluguel recebido/pago) vira
+"recibo"; as demais oferecem "Imprimir detalhes".
 
 ## Pendente
 
-- **Credenciais reais do Asaas** — `ASAAS_API_KEY` e `ASAAS_WEBHOOK_TOKEN` de uma conta sandbox. Sem
-  elas, "Pagar agora" retorna erro; a confirmação de pagamento foi validada via webhook simulado.
-- **Deploy em nuvem pública** — ver [Deploy](Deploy).
+- **Registrar o webhook do Asaas** — exige URL pública, então acontece no deploy. Enquanto isso a
+  conferência periódica confirma os pagamentos (validada ponta a ponta no sandbox do Asaas).
+- **Deploy em nuvem pública** — ver [Deploy](Deploy). Antes dele, restringir o CORS (hoje aberto).
