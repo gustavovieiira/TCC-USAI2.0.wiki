@@ -31,8 +31,8 @@ ambiente privado por condomínio.
 | Backend | Node.js + Express + TypeScript |
 | Banco de dados | MySQL + Prisma ORM |
 | Autenticação | JWT (access + refresh) + bcrypt |
-| Tempo real | Socket.IO (chat da locação) |
-| Pagamentos | Asaas (PIX/checkout) — planejado, ver [Decisões Técnicas](Decisoes-Tecnicas) |
+| Tempo real | Socket.IO (chats e avisos de pagamento) |
+| Pagamentos | Asaas (PIX, sandbox) — ver [Requisitos Funcionais](Requisitos-Funcionais#pagamentos-m3--asaas) |
 | Infraestrutura | Docker + Docker Compose |
 | CI/CD | GitHub Actions |
 | Observabilidade | Prometheus + Grafana |
@@ -48,12 +48,12 @@ ambiente privado por condomínio.
 
 ## Status atual
 
-Em desenvolvimento. Backend cobre a maior parte do RFC: autenticação, catálogo de itens, locações
-(até a aprovação), mensagens em tempo real por locação, solicitação de saque (agora com **saldo
+Em desenvolvimento. Backend cobre o RFC: autenticação, catálogo de itens, locações (da solicitação
+até o **pagamento via Asaas/PIX**, com taxa de 10% da plataforma), mensagens em tempo real por locação, solicitação de saque (agora com **saldo
 líquido calculado de verdade** — ver [Requisitos Funcionais](Requisitos-Funcionais)), painel do
 síndico, painel do Admin USAI, o Mural (feed único do condomínio, estilo rede social, com moderação
-do síndico) e conversas privadas efêmeras abertas a partir do Mural (7 dias) — só falta o módulo de
-pagamentos (Asaas). **Frontend agora cobre o mesmo conjunto**, com uma **identidade visual própria**
+do síndico) e conversas privadas efêmeras abertas a partir do Mural (7 dias) — o que falta é configurar as
+credenciais reais do Asaas e o deploy em nuvem. **Frontend cobre o mesmo conjunto**, com uma **identidade visual própria**
 ("o mural da portaria, não o dashboard" — paleta terracota/jade sobre papel, tipografia serifada,
 cantos recortados como motivo assinatura, ver [Decisões Técnicas](Decisoes-Tecnicas)): catálogo,
 publicar item, solicitar locação, minhas locações, chat em tempo real, saques, Mural, conversas

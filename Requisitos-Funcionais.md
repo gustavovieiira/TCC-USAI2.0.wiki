@@ -35,12 +35,32 @@ inteiro da RFC.
 | RF12 | Dono do item aprova ou rejeita a solicitação (só enquanto `PENDENTE`) | `locacoes.service.ts#aprovar` / `#rejeitar` |
 | RF14 | Morador acompanha as locações como locatário e como proprietário (duas visões) | `locacoes.service.ts#listarComoLocatario` / `#listarComoProprietario` |
 | RN04 | Dono do item não pode solicitar a locação do próprio item | `locacoes.service.ts#solicitar` |
-| — | Bloqueio de sobreposição de datas: um item não pode ter duas locações no mesmo período | mesmo local — `STATUS_QUE_OCUPAM_PERIODO` |
+| — | Bloqueio de sobreposição de datas: um item não pode ter duas locações **pagas** no mesmo período. Locação `PENDENTE`/`APROVADA` sem pagamento **não trava** o período — vários moradores podem pedir o mesmo item, e só quem paga primeiro garante (ver [Pagamentos](#pagamentos-m3--asaas)) | mesmo local — `STATUS_QUE_OCUPAM_PERIODO` (`PAGA`/`EM_ANDAMENTO`) |
 
 **Estado atual:** a máquina de estados completa é
-`PENDENTE → APROVADA → PAGA → EM_ANDAMENTO → CONCLUÍDA` (ou `CANCELADA`). Hoje só está implementado
-até `APROVADA` — a transição pra `PAGA` depende da integração com o Asaas (ver
-[Decisões Técnicas](Decisoes-Tecnicas)).
+`PENDENTE → APROVADA → PAGA → EM_ANDAMENTO → CONCLUÍDA` (ou `CANCELADA`). Está implementado até
+`PAGA`: a transição `APROVADA → PAGA` acontece quando o Asaas confirma o PIX (webhook), ver a seção
+[Pagamentos](#pagamentos-m3--asaas) logo abaixo. `EM_ANDAMENTO` e `CONCLUIDA` ainda não têm
+transição automática.
+
+## Pagamentos (M3 — Asaas)
+
+| Descrição | Código |
+|---|---|
+| Locatário gera o link de pagamento **PIX** de uma locação já aprovada (botão "Pagar agora" em Minhas locações, abre o Asaas em aba nova). Idempotente: se a cobrança já existe, reaproveita o link em vez de criar outra | `pagamentos.service.ts#criarCobranca` — `POST /api/locacoes/:id/pagamento` |
+| Só o locatário da locação pode gerar a cobrança, e só enquanto ela está `APROVADA` | mesmo local (`ForbiddenError` / `INVALID_STATUS`) |
+| O Asaas exige CPF pra criar o cliente da cobrança — o morador cadastra no próprio Perfil antes do primeiro pagamento (sem CPF, o sistema avisa em vez de falhar no Asaas) | `auth.service.ts#atualizarPerfil`, `PerfilPage.tsx` |
+| Quando o Asaas confirma o PIX (eventos `PAYMENT_CONFIRMED` ou `PAYMENT_RECEIVED`), a locação vai pra `PAGA` e o `Pagamento` fica `PAGO` | `pagamentos.service.ts#confirmarPagamento` — `POST /api/webhooks/asaas` |
+| No mesmo instante, toda outra locação `PENDENTE`/`APROVADA` do mesmo item com período sobreposto é **cancelada automaticamente** — quem pagou primeiro leva o item | mesmo local, dentro da mesma transação |
+| Webhook protegido por token (`ASAAS_WEBHOOK_TOKEN`, header `asaas-access-token`) e idempotente: a mesma notificação entregue duas vezes não altera nada na segunda | `pagamentos.controller.ts#asaasWebhookController` |
+| **Taxa da plataforma de 10%**: o locatário paga o valor cheio, o dono vê 90% como saldo sacável | `TAXA_PLATAFORMA` em `locacoes.service.ts`, aplicada em `saques.service.ts#calcularSaldo` |
+| O dono recebe pelo saque manual que já existia (Admin aprova e paga fora do app) — o Asaas não faz split nem subconta | `saques.service.ts` |
+| **Atualização em tempo real, sem botão de atualizar:** quem pagou vê a locação virar `Paga` e quem perdeu a corrida vê `Cancelada` na hora, pela sala pessoal do Socket.IO (evento `locacao:atualizada`) | `realtime/emitter.ts`, `useLocacaoAtualizada.ts` |
+
+**Limitação conhecida (pagamento órfão):** se duas pessoas pagam quase no mesmo segundo, a que perde a
+corrida teve o dinheiro recebido pelo Asaas mas a locação já foi cancelada. O `Pagamento` fica marcado
+como `PAGO_ORFAO` e um erro é logado, para o Admin reembolsar manualmente pelo painel do Asaas — não há
+estorno automático nesta versão. Ver [Decisões Técnicas](Decisoes-Tecnicas).
 
 ## Mensagens (chat da locação)
 
@@ -61,9 +81,10 @@ até `APROVADA` — a transição pra `PAGA` depende da integração com o Asaas
 | Rejeição de saque restaura o saldo automaticamente — não existe um número de saldo armazenado pra "corrigir", ele é sempre recalculado | `saques.service.ts#calcularSaldo` |
 | Toda decisão do Admin é registrada em log de auditoria | `saques.service.ts#registrarAuditoria` → tabela `LogAuditoria` |
 
-> **Nota:** o cálculo e a validação de saldo já estão prontos e testados, mas como nenhuma locação
-> chega hoje ao status `PAGA` sem o webhook do Asaas, o saldo mostrado na prática é sempre R$ 0,00 até
-> o módulo de pagamentos existir. Ver [Decisões Técnicas](Decisoes-Tecnicas).
+> **Nota:** o saldo é a soma das locações pagas (`PAGA`/`EM_ANDAMENTO`/`CONCLUIDA`) **já com a taxa
+> da plataforma de 10% descontada** — R$ 100 de locação viram R$ 90 sacáveis. Uma locação passa a
+> contar no saldo no momento em que o Asaas confirma o pagamento. Ver [Pagamentos](#pagamentos-m3--asaas)
+> e [Decisões Técnicas](Decisoes-Tecnicas).
 
 ## Mural (feed único do condomínio)
 
@@ -127,7 +148,7 @@ até `APROVADA` — a transição pra `PAGA` depende da integração com o Asaas
 | Conversas | Chat privado 1:1 aberto a partir do Mural (`ConversarButton` no post ou no comentário) ou por busca direta por nome; lista "Minhas conversas" com prévia e prazo de expiração; chat em tempo real via WebSocket | `MinhasConversasPage.tsx`, `ConversaPage.tsx`, `features/conversas/` |
 | Painel do síndico | Dados do condomínio (link, PIN editável), moradores e locações ativas | `SindicoPage.tsx` |
 | Painel do Admin USAI | Abas Financeiro (resumo + aprovar/rejeitar saques, com nome do solicitante), Condomínios (cadastrar/ativar), Síndicos (criar conta) | `AdminPage.tsx` |
-| Perfil | Dados da conta (nome, e-mail, apartamento, papel), edição do próprio nome/apartamento, e um dashboard de indicadores por papel — saldo/itens/locações pro morador, moradores/locações ativas pro síndico, condomínios/saques pendentes pro admin. Acessado pelo chip no header; "Sair" mora aqui, não solto no header | `PerfilPage.tsx`, `AuthService.atualizarPerfil` |
+| Perfil | Dados da conta (nome, e-mail, apartamento, papel), edição do próprio nome/apartamento/CPF, e um dashboard de indicadores por papel — saldo/itens/locações pro morador, moradores/locações ativas pro síndico, condomínios/saques pendentes pro admin. Acessado pelo chip no header; "Sair" mora aqui, não solto no header | `PerfilPage.tsx`, `AuthService.atualizarPerfil` |
 
 Navegação (`components/layout/AppShell.tsx`) é **baseada no papel do usuário** — cada um vê só as
 telas do próprio papel (`RoleRoute` redireciona se não bate), mais `/perfil`, comum a todos. O
@@ -135,10 +156,11 @@ telas do próprio papel (`RoleRoute` redireciona se não bate), mais `/perfil`, 
 resolve pra onde vai o login, o clique no logo "USAI" e o fallback do `RoleRoute` (Admin USAI, que
 ainda não acessa o Mural, cai no próprio painel). Layout responsivo: nav superior no desktop, barra
 de navegação inferior fixa no mobile. Identidade visual própria — ver
-[Decisões Técnicas](Decisoes-Tecnicas). 109 testes (Vitest + Testing Library), cobertura ~84%
+[Decisões Técnicas](Decisoes-Tecnicas). 116 testes (Vitest + Testing Library), cobertura ~84%
 (meta do playbook: 25%).
 
 ## Pendente
 
-- **Pagamentos (Asaas)** — cobrança PIX/checkout, webhook, fecha o ciclo de locação e valida saldo real
-  para saque.
+- **Credenciais reais do Asaas** — `ASAAS_API_KEY` e `ASAAS_WEBHOOK_TOKEN` de uma conta sandbox. Sem
+  elas, "Pagar agora" retorna erro; a confirmação de pagamento foi validada via webhook simulado.
+- **Deploy em nuvem pública** — ver [Deploy](Deploy).

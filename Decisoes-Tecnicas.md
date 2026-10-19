@@ -38,13 +38,23 @@ Em vez de inventar um esquema de autenticação novo pro socket, o handshake usa
 do REST (`verifyAccessToken`, extraído de `authGuard.ts` pra ser reaproveitado fora do ciclo HTTP) —
 um único mecanismo de autenticação para toda a API.
 
-## Pagamentos (Asaas) adiados para uma fase final
+## Pagamentos (Asaas): implementados por último, com repasse manual e taxa de 10%
 
-A integração com o Asaas — e a transição de estado `APROVADA → PAGA` da locação — foi deliberadamente
-deixada para o fim do desenvolvimento. É a peça mais arriscada (webhook, estado financeiro) e faz mais
-sentido implementá-la depois que o restante do fluxo (catálogo, locação, chat, saque) estiver estável
-e testado. Por isso a solicitação de saque hoje também não valida contra saldo real — não há ainda
-pagamentos confirmados no banco pra calcular esse saldo contra.
+A integração com o Asaas — e a transição `APROVADA → PAGA` da locação — foi deliberadamente deixada
+pro fim do desenvolvimento: é a peça mais arriscada (webhook, estado financeiro) e fazia mais sentido
+construí-la depois que catálogo, locação, chat e saque estivessem estáveis e testados. Só PIX nesta
+versão (menos estados de erro pra tratar), usando o sandbox do Asaas.
+
+**O dinheiro passa pela plataforma e o dono recebe por saque manual.** O Asaas cobra o locatário e o
+valor fica na conta da plataforma; o dono pede saque e o Admin aprova e paga fora do app — o fluxo de
+saque que já existia, sem mudança. Descartamos o split/subconta automática do Asaas porque exigiria
+que cada morador passasse por cadastro (KYC) no Asaas, e nada disso existe no modelo de dados.
+
+**Taxa de 10%, aplicada só no saldo.** O locatário paga o valor cheio da locação; o desconto de 10% só
+entra no cálculo do saldo sacável (`TAXA_PLATAFORMA` em `locacoes.service.ts`, usada em
+`saques.service.ts`) — o dono vê 90%. Como o saldo já era sempre calculado e nunca armazenado, a taxa
+não exigiu nenhuma coluna nova. O valor é arredondado a centavos antes de descontar saques pra não
+vazar erro de ponto flutuante.
 
 ## Backend antes do frontend (a partir do M4)
 
@@ -115,3 +125,43 @@ automaticamente na conexão, e transmitir toda mensagem privada pra essa sala al
 (`realtime/socket.ts`, `ConversasService.buscarOutroParticipanteId`). Achado testando manualmente com
 dois usuários (um deles simulado por script, sem UI) antes de considerar a feature pronta — não é um
 caso hipotético, é o fluxo real de "alguém te manda a primeira mensagem".
+
+## Locação só trava o período quando é paga, não quando é aprovada
+
+Antes do M3, uma locação `APROVADA` já bloqueava o item no período pra todo mundo. Agora
+`STATUS_QUE_OCUPAM_PERIODO` é só `PAGA`/`EM_ANDAMENTO`: vários moradores podem pedir, e o dono pode
+aprovar, o mesmo item no mesmo fim de semana — quem **paga primeiro** leva. É mais realista pro uso
+(vários vizinhos interessados) e dispensa um job periódico de expiração ("cancela se não pagar em
+48h"). Efeito colateral intencional: o painel do síndico, que reaproveita a mesma constante, passa a
+mostrar como "locações ativas" só o que está de fato pago.
+
+## A corrida entre dois pagamentos é resolvida no banco, com compare-and-swap
+
+Ao confirmar um pagamento, a locação só vira `PAGA` via `updateMany` com a condição `status = 'APROVADA'`
+na própria cláusula `where` — um `UPDATE ... WHERE status = 'APROVADA'` é uma leitura "atual" no
+InnoDB, então duas transações concorrentes se serializam sozinhas e a segunda enxerga `count: 0`. Um
+`findUnique` seguido de `update` **não** serviria: seria uma leitura sem trava, e as duas transações
+poderiam ler `APROVADA` antes de qualquer uma gravar. Sem SQL cru nem `SELECT FOR UPDATE`, no mesmo estilo
+de `$transaction` já usado em `saques.service.ts`. Quem perde a corrida fica com o `Pagamento`
+marcado `PAGO_ORFAO` e um erro no log; o reembolso é manual (sem integração com a API de estorno do
+Asaas, decisão de escopo). A mesma proteção garante que a entrega repetida do mesmo webhook é um
+no-op.
+
+## O webhook do Asaas sempre responde 200 depois de validar o token
+
+Todos os outros controllers lançam erros de domínio e deixam o `errorHandler` virar 4xx/5xx. O webhook
+é de propósito a exceção: se respondesse erro por um bug nosso, o Asaas reenviaria o mesmo evento
+repetidamente (e pode até desativar a fila), e retry não conserta bug — só duplica ruído. Então ele
+rejeita com 401 só token ausente/errado (e **nunca** compara `undefined === undefined`: sem
+`ASAAS_WEBHOOK_TOKEN` configurado, rejeita tudo), e depois de autenticado captura qualquer falha, loga e
+responde 200. Fica fora do `asyncHandler` por isso.
+
+## Aviso de pagamento por socket, sem botão de atualizar
+
+O webhook roda fora de qualquer requisição do navegador, então não há resposta HTTP pra avisar o
+locatário que o pagamento foi confirmado. Em vez de um botão "Atualizar" (descartado por decisão de
+produto: tudo automático), reaproveitamos a **sala pessoal** `usuario:<id>` do Socket.IO, a mesma das
+notificações de conversa. `realtime/emitter.ts` guarda a instância do servidor de sockets criada em
+`server.ts` pra que o serviço de pagamentos consiga avisar um usuário específico fora do ciclo de
+conexão. São avisados quem pagou (`PAGA`), o dono do item e cada locatário que perdeu a corrida
+(`CANCELADA`) — e a tela de Minhas locações atualiza sozinha.
