@@ -48,20 +48,19 @@ ambiente privado por condomínio.
 
 ## Status atual
 
-Em desenvolvimento. O backend cobre o RFC e o que veio do uso real: autenticação, catálogo de itens,
-locações (da solicitação até o **pagamento via Asaas/PIX**, com taxa de 10% gravada em cada locação e
-conferência periódica das cobranças além do webhook), **chat único em Conversas** (locações e Mural,
-com não lidas gravadas no servidor), **saques em duas etapas** (o Admin aprova e depois marca como
-pago, com extrato claro de entradas e saídas e recibo), **notificações persistidas** para cada ação
-(sino, aviso em tempo real e página), painel do síndico, painel do Admin USAI e o Mural (feed único do
-condomínio, com moderação do síndico). O que falta é o deploy em nuvem (e, nele, registrar o webhook
-do Asaas). O **frontend cobre o mesmo conjunto**, com uma **identidade visual própria** ("o mural da
-portaria, não o dashboard" — paleta terracota/jade sobre papel, tipografia serifada, cantos recortados
-como motivo assinatura, ver [Decisões Técnicas](Decisoes-Tecnicas)): catálogo, publicar item,
-solicitar locação, minhas locações, Conversas, saques e extrato, notificações, Mural, uma página de
-**Perfil** com indicadores por papel e os painéis de síndico e Admin USAI — navegação baseada no papel
-do usuário, responsivo para mobile e desktop. O isolamento lógico entre condomínios (RNF06) foi
-auditado ponta a ponta — nenhuma violação encontrada. Ver
-[Requisitos Funcionais](Requisitos-Funcionais) para o detalhamento módulo a módulo.
+Em desenvolvimento. O backend cobre o RFC e o que veio do uso real: autenticação, catálogo de itens
+(com identificação do bem), locações (da solicitação até o **pagamento via Asaas/PIX** e,
+agora, até a **retirada e a devolução do item com termo de responsabilidade e aceite**), a **taxa de
+10% repassada ao síndico** do condomínio, registrada num **livro-razão** com extrato detalhado (e o
+Admin vê o extrato de qualquer usuário), **chat único em Conversas**, **saques em duas etapas** com
+recibo, **notificações persistidas**, documentos numerados com histórico, retificações e
+**verificação de integridade**, **logo oficial** configurável pelo Admin, painel do síndico, painel do
+Admin USAI e o Mural. O que falta é o deploy em nuvem (e, nele, registrar o webhook do Asaas,
+configurar `CORS_ORIGINS` e revisar juridicamente os termos). O **frontend cobre o mesmo conjunto**,
+com uma **identidade visual própria** ("o mural da portaria, não o dashboard" — paleta terracota/jade
+sobre papel, tipografia serifada, cantos recortados como motivo assinatura, ver
+[Decisões Técnicas](Decisoes-Tecnicas)). O isolamento lógico entre condomínios (RNF06) foi auditado
+ponta a ponta — nenhuma violação encontrada. Ver [Requisitos Funcionais](Requisitos-Funcionais) para
+o detalhamento módulo a módulo.
 
 Repositório: [github.com/gustavovieiira/TCC-USAI2.0](https://github.com/gustavovieiira/TCC-USAI2.0)

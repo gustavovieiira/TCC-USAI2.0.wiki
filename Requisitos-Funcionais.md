@@ -22,6 +22,7 @@ inteiro da RFC.
 | Requisito | Descrição | Código |
 |---|---|---|
 | RF06 | Morador publica item pra locação, vinculado ao próprio condomínio | [`itens.service.ts#criar`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/itens/itens.service.ts) |
+| — | **Identificação do bem** (todos opcionais, o que o dono souber informar): fabricante, modelo, número de série e lista de acessórios que acompanham. Aparece no detalhe do item e no documento de retirada/devolução; item sem esses dados continua válido | `itens.schemas.ts`, `Item` em `schema.prisma`, `PublicarItemPage.tsx` |
 | RF07 | Dono edita ou remove o próprio item (remoção é lógica — `ativo=false` — pra preservar histórico de locações) | `itens.service.ts#atualizar` / `#remover` |
 | RF08 | Catálogo lista apenas itens ativos, com filtro por categoria | `itens.service.ts#listarPorCondominio` |
 | RN02 | Catálogo é escopado por condomínio — morador só vê itens do próprio condomínio | mesmo local — `where: { condominioId }` |
@@ -31,17 +32,18 @@ inteiro da RFC.
 | Requisito | Descrição | Código |
 |---|---|---|
 | RF10 | Morador solicita a locação de um item por um período | [`locacoes.service.ts#solicitar`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/locacoes/locacoes.service.ts) |
+| — | **Finalidade do uso**: o locatário pode informar, no pedido, pra que vai usar o item (até 500 caracteres) — o dono vê no cartão da locação e o texto vai pro documento de retirada | `locacoes.schemas.ts`, `Locacao.finalidade` |
 | RF11 | Valor total calculado automaticamente (`valorDiaria × dias`) | mesmo local — `calcularDias` |
 | RF12 | Dono do item aprova ou rejeita a solicitação (só enquanto `PENDENTE`) | `locacoes.service.ts#aprovar` / `#rejeitar` |
 | RF14 | Morador acompanha as locações como locatário e como proprietário (duas visões) | `locacoes.service.ts#listarComoLocatario` / `#listarComoProprietario` |
 | RN04 | Dono do item não pode solicitar a locação do próprio item | `locacoes.service.ts#solicitar` |
 | — | Bloqueio de sobreposição de datas: um item não pode ter duas locações **pagas** no mesmo período. Locação `PENDENTE`/`APROVADA` sem pagamento **não trava** o período — vários moradores podem pedir o mesmo item, e só quem paga primeiro garante (ver [Pagamentos](#pagamentos-m3--asaas)) | mesmo local — `STATUS_QUE_OCUPAM_PERIODO` (`PAGA`/`EM_ANDAMENTO`) |
 
-**Estado atual:** a máquina de estados completa é
-`PENDENTE → APROVADA → PAGA → EM_ANDAMENTO → CONCLUÍDA` (ou `CANCELADA`). Está implementado até
-`PAGA`: a transição `APROVADA → PAGA` acontece quando o Asaas confirma o PIX (webhook), ver a seção
-[Pagamentos](#pagamentos-m3--asaas) logo abaixo. `EM_ANDAMENTO` e `CONCLUIDA` ainda não têm
-transição automática.
+**Estado atual:** a máquina de estados está completa:
+`PENDENTE → APROVADA → PAGA → EM_ANDAMENTO → CONCLUIDA` (ou `CANCELADA`). `APROVADA → PAGA` acontece
+quando o Asaas confirma o PIX (ver [Pagamentos](#pagamentos-m3--asaas)); `PAGA → EM_ANDAMENTO` quando
+o locatário aceita o termo de **retirada** do item, e `EM_ANDAMENTO → CONCLUIDA` quando o dono aceita
+o termo de **devolução** (ver [Retirada e devolução](#retirada-e-devolução-termo-de-responsabilidade-e-aceite)).
 
 ## Pagamentos (M3 — Asaas)
 
@@ -53,9 +55,10 @@ transição automática.
 | Quando o Asaas confirma o PIX (eventos `PAYMENT_CONFIRMED` ou `PAYMENT_RECEIVED`), a locação vai pra `PAGA` e o `Pagamento` fica `PAGO` | `pagamentos.service.ts#confirmarPagamento` — `POST /api/webhooks/asaas` |
 | No mesmo instante, toda outra locação `PENDENTE`/`APROVADA` do mesmo item com período sobreposto é **cancelada automaticamente** — quem pagou primeiro leva o item | mesmo local, dentro da mesma transação |
 | Webhook protegido por token (`ASAAS_WEBHOOK_TOKEN`, header `asaas-access-token`) e idempotente: a mesma notificação entregue duas vezes não altera nada na segunda | `pagamentos.controller.ts#asaasWebhookController` |
-| **Taxa da plataforma de 10%**: o locatário paga o valor cheio, o dono vê 90% como saldo sacável. Taxa e valor líquido são **gravados na locação** no instante em que o pagamento confirma (`taxaPlataforma`/`valorLiquido`), então o histórico não muda se a taxa mudar um dia | `TAXA_PLATAFORMA` e `calcularRepasse` em `locacoes.service.ts`, gravados em `pagamentos.service.ts#confirmarPagamento` |
-| O dono recebe pelo saque manual (Admin aprova, transfere o PIX por fora e marca como pago no painel) — o Asaas não faz split nem subconta | `saques.service.ts` — ver [Saques](#saques) |
+| **Taxa de 10%**: o locatário paga o valor cheio, o dono vê 90% como saldo sacável e os 10% vão para a conta do(s) **síndico(s) do condomínio** (ver [Taxa do condomínio e livro-razão](#taxa-do-condomínio-e-livro-razão)). Taxa e valor líquido também ficam **gravados na locação** no instante em que o pagamento confirma (`taxaPlataforma`/`valorLiquido`), então o histórico não muda se a taxa mudar um dia | `TAXA_PLATAFORMA` e `calcularRepasse` em `locacoes.service.ts`, `pagamentos.service.ts#confirmarPagamento` |
+| O dono (e o síndico, com a comissão) recebe pelo saque manual: o Admin aprova, transfere o PIX por fora e marca como pago no painel — o Asaas não faz split nem subconta | `saques.service.ts` — ver [Saques](#saques) |
 | **Conferência periódica (rede de segurança do webhook):** a cada 30 s o backend consulta no Asaas as cobranças pendentes das últimas 2 semanas e confirma as já pagas. Idempotente com o webhook — se os dois chegarem, só o primeiro tem efeito. Só liga quando `ASAAS_API_KEY` está configurada | `pagamentos.service.ts#conferirPendentes`, `asaas.client.ts#buscarCobranca`, intervalo em `server.ts` |
+| Na mesma transação que passa a locação para `PAGA`, o pagamento grava no **livro-razão** o que entrou em cada conta (dono, síndicos ou USAI, registro do locatário); se gravar falhar, a locação não vira `PAGA` | `lancamentos.service.ts#registrarPagamentoConfirmado` |
 | Cada ponto do fluxo gera [notificação](#notificações): pagamento confirmado (locatário e dono), locação cancelada por outro pagamento, reembolso pendente (locatário e Admin) | `pagamentos.service.ts` |
 | **Atualização em tempo real, sem botão de atualizar:** quem pagou vê a locação virar `Paga` e quem perdeu a corrida vê `Cancelada` na hora, pela sala pessoal do Socket.IO (evento `locacao:atualizada`) | `realtime/emitter.ts`, `useLocacaoAtualizada.ts` |
 
@@ -87,17 +90,59 @@ transferido. Estados: `PENDENTE → APROVADO | REJEITADO`, e `APROVADO → PAGO`
 | Descrição | Código |
 |---|---|
 | Morador solicita saque informando valor e chave PIX — **rejeitado se passar do saldo disponível** | [`saques.service.ts#solicitar`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/saques/saques.service.ts) |
-| Saldo líquido: soma do `valorLiquido` gravado nas locações pagas, menos saques `APROVADO`/`PAGO` e menos os `PENDENTE` — nunca negativo, recalculado dentro de uma transação a cada solicitação. O valor sai do saldo **na aprovação**, antes do PIX ser transferido, pra ninguém sacar duas vezes | `saques.service.ts#calcularSaldo` — `GET /api/saques/saldo` |
+| Saldo: soma dos lançamentos do livro-razão que afetam o saldo (aluguel recebido já sem a taxa, e — pro síndico — comissões do condomínio), menos saques `APROVADO`/`PAGO` e menos os `PENDENTE` — nunca negativo, recalculado dentro de uma transação a cada solicitação. O valor sai do saldo **na aprovação**, antes do PIX ser transferido, pra ninguém sacar duas vezes | `saques.service.ts#calcularSaldo` — `GET /api/saques/saldo` |
 | Admin USAI lista, aprova ou rejeita (com motivo) solicitações, com nome e condomínio de quem pediu | `saques.service.ts#aprovar` / `#rejeitar` / `#listarTodas` |
 | **Admin marca como pago** depois de transferir o PIX: grava `pagoEm`, avisa o usuário e o saque aparece como "Pago" no extrato dele | `saques.service.ts#marcarComoPago` — `POST /api/saques/:id/pagar` |
 | Rejeição restaura o saldo automaticamente — não há saldo armazenado pra "corrigir" | `saques.service.ts#calcularSaldo` |
 | Toda decisão do Admin (aprovar, rejeitar, pagar) é registrada em log de auditoria | `saques.service.ts#registrarAuditoria` → `LogAuditoria` |
-| **Extrato do usuário**: o que **entrou** (aluguel recebido: quem pagou, valor bruto − taxa = líquido, período), o que **saiu** (saques: em análise / aprovado / pago / rejeitado com motivo, chave PIX mascarada) e, numa seção à parte, o que ele **pagou** como locatário (com "aguardando reembolso" no pagamento órfão). Do outro morador só sai o nome — nunca e-mail, CPF ou chave PIX | `saques.service.ts#extrato` — `GET /api/saques/extrato` |
-| Resumo no topo do extrato: disponível, já recebi, já saquei, aprovado a caminho e em análise — os números batem com o saldo porque os dois usam o mesmo `valorLiquido` | `ExtratoDTO.resumo` |
+| **Extrato do usuário**, montado do livro-razão: o que **entrou** — aluguel recebido (quem pagou, bruto − taxa = líquido, período, locação de origem) e, pro síndico, a **comissão do condomínio** (base de cálculo, percentual, divisão entre síndicos, quem alugou de quem) —, o que **saiu** (saques: em análise / aprovado / pago / rejeitado com motivo, chave PIX mascarada) e, numa seção à parte, o que ele **pagou** como locatário (com a quebra "quanto foi pro dono, quanto foi taxa" e "aguardando reembolso" no pagamento órfão). Do outro morador só sai o nome — nunca e-mail, CPF ou chave PIX | `saques.service.ts#extrato` — `GET /api/saques/extrato` |
+| Resumo no topo do extrato: disponível, aluguéis recebidos, comissões do condomínio (só quem recebe), já sacado, aprovado a caminho e em análise — os números batem com o saldo porque os dois usam o mesmo livro-razão | `ExtratoDTO.resumo` |
 
-> **Nota:** o saldo soma locações `PAGA`/`EM_ANDAMENTO`/`CONCLUIDA` **já com a taxa de 10%
-> descontada** (R$ 100 de locação viram R$ 90 sacáveis), a partir do instante em que o Asaas confirma
-> o pagamento. Ver [Pagamentos](#pagamentos-m3--asaas) e [Decisões Técnicas](Decisoes-Tecnicas).
+> **Nota:** R$ 100 de locação viram R$ 90 sacáveis pelo dono; os R$ 10 de taxa entram na conta do
+> síndico (ou da USAI, se o condomínio não tem síndico ativo). A partir do instante em que o Asaas
+> confirma o pagamento. Ver [Pagamentos](#pagamentos-m3--asaas) e [Decisões Técnicas](Decisoes-Tecnicas).
+
+## Taxa do condomínio e livro-razão
+
+> Ideia do usuário: "o valor de 10% do condomínio poderia ir tudo para a conta do síndico, tudo
+> registrando de onde veio e pra que taxa; extrato detalhado, inclusive de qualquer usuário".
+
+| Descrição | Código |
+|---|---|
+| **Livro-razão** (`Lancamento`): cada centavo que entra numa conta vira um registro imutável com a origem (locação), a base de cálculo, o percentual aplicado e, nas comissões, em quantos síndicos foi dividida. Tipos: `ALUGUEL_RECEBIDO` (dono, líquido), `COMISSAO_CONDOMINIO` (síndico), `TAXA_PLATAFORMA` (USAI, `userId` nulo) e `ALUGUEL_PAGO` (locatário, informativo — não mexe no saldo) | [`lancamentos.service.ts`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/lancamentos/lancamentos.service.ts), `model Lancamento` |
+| Os **síndicos ativos do condomínio dividem os 10% igualmente**, em centavos (o que sobra vai, um centavo por vez, pros primeiros — a soma fecha sempre). **Sem síndico ativo, a taxa fica com a USAI** e o registro diz isso | `lancamentos.service.ts#dividirTaxa` |
+| A soma do que entra nas contas (líquido + comissões/taxa) é sempre igual ao que o locatário pagou | testado em `lancamentos.service.test.ts` |
+| Aluguéis pagos **antes** da mudança não foram alterados: a migration criou os lançamentos deles com a taxa na conta da USAI (saldos idênticos antes e depois) | `prisma/migrations/*_lancamentos` |
+| O síndico recebe aviso a cada comissão, tem **Saques** no menu e pede o saque no mesmo fluxo dos moradores (Admin aprova e paga) | `pagamentos.service.ts`, `AppShell.tsx` |
+| **Admin vê o extrato completo de QUALQUER usuário** (busca por nome/e-mail; chave PIX sem máscara, pois ele a usa pra pagar) e a **conta da USAI** (tudo que ficou com a plataforma, linha a linha, com origem e taxa). Cada um vê só o próprio; síndico e morador recebem 403 nessas rotas | `admin.service.ts#listarUsuarios` / `#extratoPlataforma`, `GET /api/admin/usuarios`, `/usuarios/:id/extrato`, `/plataforma/extrato` |
+| O resumo financeiro do Admin mostra a taxa **repassada aos síndicos** e a **retida pela USAI** | `admin.service.ts#resumoFinanceiro` |
+
+## Retirada e devolução (termo de responsabilidade e aceite)
+
+> Pedido de "versão corporativa", adaptado ao que a USAI é: aluguel de itens entre vizinhos. Não há
+> matrícula, setor, filial, cargo nem patrimônio — o documento usa o que o sistema realmente tem.
+
+| Descrição | Código |
+|---|---|
+| **Quem entrega registra, quem recebe confere e aceita.** Retirada: o dono registra a entrega (estado de conservação, conferência dos acessórios, observações) e o locatário aceita → locação `EM_ANDAMENTO`. Devolução: o locatário registra e o dono aceita → `CONCLUIDA`. A mudança da locação e o aceite são gravados na mesma transação, com compare-and-swap | [`movimentacoes.service.ts`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/movimentacoes/movimentacoes.service.ts) — `POST /api/locacoes/:id/movimentacoes`, `POST /api/movimentacoes/:id/aceite` |
+| Cada documento tem **número sequencial** (`USAI-2026-000123`) e guarda uma **foto** (snapshot) de item, partes e locação no momento do registro — não muda se o perfil ou o item mudarem depois | `Movimentacao.numero`, `Movimentacao.snapshot` |
+| **Termos configuráveis e versionados** (um por tipo de operação, com cláusulas e declarações de aceite). Editar cria uma nova versão; as anteriores ficam intactas porque os aceites apontam pra elas. Todo termo nasce como **modelo pendente de revisão jurídica** — o documento imprime esse aviso — e só vira "aprovado" quando o Admin registra a revisão (quem e quando, auditado) | `termos.service.ts`, aba **Termos** do Admin |
+| **Aceite obrigatório**: nenhuma caixa vem marcada; só conclui com TODAS as declarações marcadas e a **senha reconfirmada** (assinatura eletrônica simples). Fica gravado o texto exato de cada declaração, a versão do termo, data/hora, quem aceitou, uma assinatura SHA-256 e IP/navegador (esses dois só o Admin vê) | `AceiteTermo`, `movimentacoes.service.ts#aceitar` |
+| Só quem **recebe** aceita; só quem registrou cancela (enquanto aguarda aceite); as duas partes retificam. Estranhos e síndico recebem 403; o Admin consulta tudo (auditoria) | `movimentacoes.service.ts` |
+| **Imutabilidade**: concluído, o documento não muda. Correção = **retificação**, um evento no histórico com autor e data (a outra parte é avisada). O histórico só acrescenta: criada, aceite, cancelada, retificação | `EventoMovimentacao` |
+| **Integridade verificável**: ao concluir, grava-se o SHA-256 do documento inteiro + aceite, reverificado a cada abertura; adulterar o banco "em silêncio" faz o documento mostrar "divergência" | `movimentacoes.integridade.ts`, `Movimentacao.hashIntegridade` |
+| **Documento** (`/movimentacoes/:id`): logo, número, partes, item identificado, locação (período, valor, finalidade), operação (data/hora, estado, acessórios), termo completo com status de revisão, declarações aceitas, assinaturas, histórico e integridade. Imprime em A4 com "Página X de Y" e rodapé institucional; salva em PDF pelo navegador | `DocumentoMovimentacao.tsx`, `MovimentacaoPage.tsx`, `@page` em `index.css` |
+| Avisos: quem recebe é notificado pra conferir e aceitar; quem registrou, quando é aceito, cancelado ou retificado | `NotificacoesService` |
+| Admin audita os documentos recentes da plataforma (aba **Documentos**) | `GET /api/admin/movimentacoes` |
+
+## Identidade da plataforma (logo oficial)
+
+| Descrição | Código |
+|---|---|
+| O Admin envia a **logo oficial** (PNG, JPEG ou WebP, até 2 MB; **SVG é recusado**, pois pode carregar script). O arquivo é guardado como veio — sem recompressão, com a proporção original — e a logo anterior é apagada | [`configuracao.service.ts`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/configuracao/configuracao.service.ts), `POST /api/admin/configuracao/logo` |
+| Nome e rodapé institucionais editáveis pelo Admin; saem no cabeçalho e na base dos documentos | `PUT /api/admin/configuracao` |
+| A configuração é lida **sem login** (o login e a tela inicial já precisam da logo); sem nada configurado, vale a marca padrão da USAI — o sistema nunca fica sem identidade | `GET /api/configuracao`, `ConfiguracaoContext.tsx` |
+| A logo aparece no cabeçalho, na tela inicial, no login e nos documentos e recibos; trocar vale pro app inteiro na hora | `components/ui/Logo.tsx` |
 
 ## Notificações
 
@@ -147,6 +192,7 @@ transferido. Estados: `PENDENTE → APROVADO | REJEITADO`, e `APROVADO → PAGO`
 |---|---|
 | Síndico lista os moradores vinculados ao próprio condomínio | [`sindico.service.ts#listarMoradores`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/sindico/sindico.service.ts) |
 | Síndico acompanha as locações ativas do condomínio | `sindico.service.ts#listarLocacoesAtivas` |
+| Síndico recebe a **comissão** dos 10% de cada aluguel pago no condomínio, vê o extrato detalhado (com origem e taxa) e saca pelo mesmo fluxo dos moradores | `lancamentos.service.ts`, `SaquesPage.tsx` |
 | Síndico gerencia o PIN de acesso do condomínio | `sindico.service.ts#atualizarPin` |
 | Síndico remove um morador quando precisar — remoção lógica (`User.ativo=false`), preserva itens/locações/mensagens já existentes e bloqueia login futuro | `sindico.service.ts#removerMorador` |
 | Acesso restrito ao papel `SINDICO` | `sindico.routes.ts` — `requireRole('SINDICO')` |
@@ -158,7 +204,9 @@ transferido. Estados: `PENDENTE → APROVADO | REJEITADO`, e `APROVADO → PAGO`
 | Admin cadastra novos condomínios na plataforma (nome, link de acesso, PIN) | [`admin.service.ts#criarCondominio`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/admin/admin.service.ts) |
 | Admin lista e ativa/desativa condomínios cadastrados | `admin.service.ts#listarCondominios` / `#atualizarCondominio` |
 | Admin cria a conta de síndico de um condomínio (não há autocadastro para esse papel) | `admin.service.ts#criarSindico` |
-| Financeiro global: totais de saques por status (pendente / aprovado a pagar / pago / rejeitado) + condomínios ativos | `admin.service.ts#resumoFinanceiro` |
+| Financeiro global: totais de saques por status (pendente / aprovado a pagar / pago / rejeitado), taxa repassada aos síndicos e retida pela USAI, condomínios ativos | `admin.service.ts#resumoFinanceiro` |
+| **Extratos**: busca qualquer usuário e abre o extrato completo; mostra a conta da USAI — ver [Taxa do condomínio](#taxa-do-condomínio-e-livro-razão) | `AbaExtratos.tsx` |
+| **Documentos**: auditoria dos termos de retirada/devolução; **Termos**: versões, nova versão, registrar revisão; **Identidade**: logo oficial, nome e rodapé — ver [Retirada e devolução](#retirada-e-devolução-termo-de-responsabilidade-e-aceite) | `AbaDocumentos.tsx`, `AbaTermos.tsx`, `AbaIdentidade.tsx` |
 | Acesso restrito ao papel `ADMIN` | `admin.routes.ts` — `requireRole('ADMIN')` |
 
 ## Frontend
@@ -166,15 +214,16 @@ transferido. Estados: `PENDENTE → APROVADO | REJEITADO`, e `APROVADO → PAGO`
 | Tela | Descrição | Código |
 |---|---|---|
 | Catálogo | Grid responsivo, busca por texto e filtro por categoria | [`CatalogoPage.tsx`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/frontend/src/pages/CatalogoPage.tsx) |
-| Publicar item | Formulário de criação com upload de foto de verdade (JPEG/PNG/WebP, disco local via Multer) | `PublicarItemPage.tsx`, `apps/backend/src/modules/itens/upload.middleware.ts` |
-| Detalhe do item | Solicitar locação com cálculo de diárias/valor em tempo real; esconde o formulário se o usuário logado for o dono (RN04 refletida na UI) | `ItemDetalhePage.tsx` |
-| Minhas locações | Abas "Como locatário"/"Recebidas"; aprovar/rejeitar em locações pendentes; pagar via PIX; botão **Mensagens** que abre o chat da locação em Conversas; recarrega sozinha quando chega aviso | `MinhasLocacoesPage.tsx` |
-| Saques e extrato (morador) | Resumo (disponível / recebi / saquei / a caminho / em análise); abas **Extrato** (entradas em verde, saídas em vermelho, conta bruto − taxa = líquido, quem pagou) e **Pedir saque**; seção "O que você pagou". Listas com rolagem; **cada card abre os detalhes e gera recibo** | `SaquesPage.tsx`, `features/saques/detalhes.ts` |
+| Publicar item | Formulário de criação com upload de foto (JPEG/PNG/WebP, disco local via Multer) e a **identificação do bem** opcional: fabricante, modelo, nº de série e lista de acessórios | `PublicarItemPage.tsx`, `apps/backend/src/modules/itens/upload.middleware.ts` |
+| Detalhe do item | Identificação do bem (quando informada); solicitar locação com cálculo de diárias/valor em tempo real e campo de finalidade do uso; esconde o formulário se o usuário logado for o dono (RN04 refletida na UI) | `ItemDetalhePage.tsx` |
+| Minhas locações | Abas "Como locatário"/"Recebidas"; aprovar/rejeitar; pagar via PIX; finalidade do uso; **retirada e devolução** dentro do cartão (registrar entrega/devolução, lista de documentos, convite pra aceitar o termo); botão **Mensagens** que abre o chat da locação em Conversas; recarrega sozinha quando chega aviso | `MinhasLocacoesPage.tsx`, `MovimentacoesLocacao.tsx` |
+| Saques e extrato | (morador e síndico) Resumo (disponível / aluguéis recebidos / comissões / sacado / a caminho / em análise); abas **Extrato** — entradas em verde com a origem e a conta da taxa, saídas em vermelho, quem pagou — e **Pedir saque**; seção "O que você pagou" com a quebra dono × taxa. Listas com rolagem; **cada card abre os detalhes e gera recibo** | `SaquesPage.tsx`, `ExtratoView.tsx`, `features/saques/detalhes.ts` |
 | Notificações | Sino no header com contador de não lidas (todos os papéis), aviso no canto ao chegar uma nova e página `/notificacoes` (marcar uma ou todas como lidas; clicar abre a tela do assunto) | `NotificacoesBell.tsx`, `NotificacoesPage.tsx`, `features/notificacoes/` |
+| Documento de retirada/devolução | Documento numerado, pronto pra imprimir/salvar em PDF, com formulário de **conferência e aceite** (declarações desmarcadas + senha), cancelar registro e registrar retificação | `MovimentacaoPage.tsx`, `DocumentoMovimentacao.tsx` |
 | Mural | Feed único estilo rede social — composer "o que está acontecendo?" (toggle Post/Preciso de ajuda), avatar, selo de papel (Síndico/Admin), tempo relativo, comentários públicos, "marcar como atendido" e exclusão (autor ou síndico) | `MuralPage.tsx`, `PostDetalhePage.tsx`, `features/mural/PostCard.tsx` |
 | Conversas | Um só lugar para os chats das locações e os abertos pelo Mural (`ConversarButton` ou busca por nome): prévia, contador de não lidas, legenda do tipo, chat em tempo real via WebSocket; a conversa de locação mostra o item e leva pra Locações | `MinhasConversasPage.tsx`, `ConversaPage.tsx`, `features/conversas/` |
 | Painel do síndico | Dados do condomínio (link, PIN editável), moradores e locações ativas | `SindicoPage.tsx` |
-| Painel do Admin USAI | Abas Financeiro (resumo; saques em três blocos — pendentes: aprovar/rejeitar → aprovados: **marcar como pago** → histórico com rolagem, sempre com o nome de quem pediu; cards abrem detalhes/recibo), Condomínios (cadastrar/ativar), Síndicos (criar conta) | `AdminPage.tsx`, `components/ui/DetalheModal.tsx` |
+| Painel do Admin USAI | Abas Financeiro (resumo e taxas; saques em três blocos com recibo), **Extratos** (qualquer usuário e conta da USAI), **Documentos**, **Termos**, **Identidade** (logo oficial), Condomínios (cadastrar/ativar) e Síndicos (criar conta) | `AdminPage.tsx`, `features/admin/` |
 | Perfil | Dados da conta (nome, e-mail, apartamento, papel), edição do próprio nome/apartamento/CPF, e um dashboard de indicadores por papel — saldo/itens/locações pro morador, moradores/locações ativas pro síndico, condomínios/saques pendentes pro admin. Acessado pelo chip no header; "Sair" mora aqui, não solto no header | `PerfilPage.tsx`, `AuthService.atualizarPerfil` |
 
 Navegação (`components/layout/AppShell.tsx`) é **baseada no papel do usuário** — cada um vê só as
@@ -183,7 +232,7 @@ telas do próprio papel (`RoleRoute` redireciona se não bate), mais `/perfil`, 
 resolve pra onde vai o login, o clique no logo "USAI" e o fallback do `RoleRoute` (Admin USAI, que
 ainda não acessa o Mural, cai no próprio painel). Layout responsivo: nav superior no desktop, barra
 de navegação inferior fixa no mobile. Identidade visual própria — ver
-[Decisões Técnicas](Decisoes-Tecnicas). 165 testes (Vitest + Testing Library); o backend tem 329 testes (Jest + Supertest) e o
+[Decisões Técnicas](Decisoes-Tecnicas). 244 testes (Vitest + Testing Library); o backend tem 452 testes (Jest + Supertest) e o
 SonarCloud mantém o quality gate verde com cobertura de código novo acima de 85% (meta do playbook:
 25%).
 
@@ -200,4 +249,7 @@ salvar em PDF — sem biblioteca extra. Só operação concluída (saque pago, a
 
 - **Registrar o webhook do Asaas** — exige URL pública, então acontece no deploy. Enquanto isso a
   conferência periódica confirma os pagamentos (validada ponta a ponta no sandbox do Asaas).
-- **Deploy em nuvem pública** — ver [Deploy](Deploy). Antes dele, restringir o CORS (hoje aberto).
+- **Deploy em nuvem pública** — ver [Deploy](Deploy). Antes dele, definir `CORS_ORIGINS` com a URL do
+  front (o padrão só libera o front local).
+- **Revisão jurídica dos termos de responsabilidade** — os textos entregues são modelos; a empresa/
+  condomínio deve revisá-los, editar o que for preciso e registrar a aprovação na aba **Termos**.

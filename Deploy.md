@@ -56,6 +56,18 @@ Plano (a confirmar): build das imagens Docker já existentes
 (`.github/workflows/ci.yml`), rodando num VPS/instância de nuvem com MySQL gerenciado ou em container
 próprio, atrás de HTTPS.
 
+**Variáveis de ambiente do dia do deploy:**
+
+| Variável | Para quê |
+|---|---|
+| `CORS_ORIGINS` | URL(s) do front (separadas por vírgula). **Sem ela só o front local é aceito** e o front publicado não consegue chamar a API nem o WebSocket |
+| `ASAAS_API_KEY`, `ASAAS_BASE_URL`, `ASAAS_WEBHOOK_TOKEN` | Integração de pagamento; o webhook só pode ser registrado no Asaas depois que a URL pública existir |
+| `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `DATABASE_URL`, `UPLOADS_DIR` | Autenticação, banco e pasta de uploads |
+
+Depois do deploy: revisar os **termos de responsabilidade** (aba Termos do Admin) e enviar a **logo
+oficial** (aba Identidade) — enquanto isso valem os textos modelo e a marca padrão.
+
 **Atenção pro dia do deploy:** o upload de fotos de item (`POST /api/itens/upload-imagem`) grava em
 disco local (`apps/backend/uploads/`, configurável via env `UPLOADS_DIR`) — precisa de um **volume
 persistente** montado nesse caminho, senão as fotos somem a cada novo deploy/restart do container.
+O mesmo vale pra **logo oficial** (`uploads/marca/`).

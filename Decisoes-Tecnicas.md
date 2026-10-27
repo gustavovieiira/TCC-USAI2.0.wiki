@@ -50,13 +50,13 @@ valor fica na conta da plataforma; o dono pede saque e o Admin aprova e paga for
 saque que já existia, sem mudança. Descartamos o split/subconta automática do Asaas porque exigiria
 que cada morador passasse por cadastro (KYC) no Asaas, e nada disso existe no modelo de dados.
 
-**Taxa de 10%, gravada na locação.** O locatário paga o valor cheio da locação; o dono vê 90%
+**Taxa de 10%, gravada e registrada.** O locatário paga o valor cheio da locação; o dono vê 90%
 (`TAXA_PLATAFORMA` e `calcularRepasse` em `locacoes.service.ts`). A primeira versão recalculava
 `valorTotal × 0,9` na hora; ao montar o extrato ficou claro que isso faria o histórico mudar
 retroativamente se a taxa mudasse. Hoje taxa e líquido são **gravados na locação** quando o pagamento
-confirma (`taxaPlataforma`/`valorLiquido`, com backfill das locações já pagas), e o saldo é a soma do
-líquido gravado — a mesma lógica de uma nota fiscal: o valor do momento da venda não muda. O líquido
-é arredondado a centavos e a taxa é a diferença, então taxa + líquido sempre fecham com o valor pago.
+confirma e, depois, passaram a ser registrados no livro-razão (ver [Taxa do condomínio no livro-razão](#a-taxa-do-condomínio-vai-pros-síndicos-registrada-num-livro-razão)).
+O líquido é arredondado a centavos e a taxa é a diferença, então taxa + líquido sempre fecham com o
+valor pago — a mesma lógica de uma nota fiscal: o valor do momento da venda não muda.
 
 ## Backend antes do frontend (a partir do M4)
 
@@ -84,15 +84,16 @@ todo componente que "segura conteúdo"). Estados vazios ganharam texto de primei
 
 ## Saldo de saque calculado dinamicamente, nunca armazenado
 
-`SaquesService.calcularSaldo` soma o líquido (`valorLiquido`, gravado em cada locação paga) e subtrai
-o que já foi aprovado/pago (`APROVADO` e `PAGO`) e o que está em análise (`PENDENTE`) — não existe uma
-coluna "saldo" na tabela `User` pra manter sincronizada. Vantagem: rejeitar um saque "restaura" o
-saldo de graça (é só matemática, não uma escrita a mais que alguém possa esquecer), e aprovar um saque
-não precisa de nenhum passo extra de "debitar". O valor sai do saldo **na aprovação**, não só quando o
-PIX é transferido: assim ninguém consegue pedir de novo o mesmo dinheiro enquanto o Admin ainda não
-pagou. `solicitar` recalcula o saldo dentro de uma transação Prisma (`$transaction`) pra que duas
-solicitações simultâneas não consigam, juntas, passar do saldo real disponível. O extrato usa os
-mesmos números (mesmo `valorLiquido`), então tela de extrato e saldo nunca divergem.
+`SaquesService.calcularSaldo` soma os lançamentos do livro-razão que afetam o saldo de quem pede
+(aluguel recebido já sem a taxa e, pro síndico, as comissões) e subtrai o que já foi aprovado/pago
+(`APROVADO` e `PAGO`) e o que está em análise (`PENDENTE`) — não existe uma coluna "saldo" na tabela
+`User` pra manter sincronizada. Vantagem: rejeitar um saque "restaura" o saldo de graça (é só
+matemática, não uma escrita a mais que alguém possa esquecer), e aprovar um saque não precisa de
+nenhum passo extra de "debitar". O valor sai do saldo **na aprovação**, não só quando o PIX é
+transferido: assim ninguém consegue pedir de novo o mesmo dinheiro enquanto o Admin ainda não pagou.
+`solicitar` recalcula o saldo dentro de uma transação Prisma (`$transaction`) pra que duas
+solicitações simultâneas não consigam, juntas, passar do saldo real disponível. O extrato é montado
+das mesmas linhas, então tela de extrato e saldo nunca divergem.
 
 ## Saque em duas etapas: aprovar e depois marcar como pago
 
@@ -145,6 +146,67 @@ tudo menos o bloco do recibo — o diálogo do navegador já permite salvar em P
 ignora cliques nos controles internos (botão, campo, formulário) e existe também um botão explícito
 "Ver detalhes" pro teclado e leitores de tela; o fundo do modal só fecha quando o clique é nele mesmo
 (corrige os avisos S6848 do SonarCloud sem perder acessibilidade).
+
+## A taxa do condomínio vai pros síndicos, registrada num livro-razão
+
+Quando a taxa de 10% passou a ir para o síndico do condomínio, "o que cada conta recebeu" deixou de
+caber em colunas da locação. O `Lancamento` é um **livro-razão**: cada entrada numa conta é um
+registro que não se edita, com a origem (locação), a base de cálculo, o percentual e, nas comissões,
+em quantos síndicos foi dividida — pra responder "de onde veio, que taxa foi, quem recebeu" sem
+reconstruir nada. Decisões: (1) os síndicos **ativos** do condomínio dividem em partes iguais, em
+centavos, e o que sobra vai um centavo por vez pros primeiros, então a soma fecha sempre; (2) sem
+síndico ativo a taxa fica com a USAI (conta com `userId` nulo), e o texto do lançamento diz isso;
+(3) os lançamentos são gravados na **mesma transação** que passa a locação a `PAGA` — se gravar falhar,
+a locação não avança sem o dinheiro registrado; (4) os aluguéis já pagos **não foram alterados** — a
+migration os transformou em lançamentos com a taxa na conta da USAI, e conferimos que o saldo de
+todas as contas ficou idêntico antes e depois; (5) o Admin vê o extrato de qualquer usuário (chave PIX
+sem máscara, que ele usa pra pagar) e cada usuário vê só o próprio.
+
+## Retirada e devolução: quem recebe aceita, o documento não muda e prova que não mudou
+
+A locação nunca saía de `PAGA`: `EM_ANDAMENTO` e `CONCLUIDA` existiam no modelo, mas ninguém as
+alcançava. Elas passaram a ser as consequências do aceite do termo de **retirada** (locatário
+recebe) e de **devolução** (dono recebe). Quem entrega registra; quem recebe confere e assina — a
+confirmação de quem recebe é a que vale. O aceite e o avanço da locação acontecem na mesma transação,
+com compare-and-swap, então duas confirmações simultâneas ou uma locação que mudou no meio não geram
+estado pela metade. Três mecanismos tornam o documento confiável: (1) um **snapshot** de item, partes
+e locação gravado no registro — o documento não muda se o perfil ou o item mudarem depois; (2) o
+histórico **só acrescenta**, e correção é uma **retificação** com autor e data, nunca uma edição; (3)
+um **hash SHA-256** do documento inteiro + aceite, gravado ao concluir e reverificado a cada
+abertura — adulterar o banco "em silêncio" faz o documento mostrar "divergência" (coberto por teste).
+A ordenação das chaves do JSON que entra no hash é explícita, por unidade de código, pra que a
+impressão digital de um documento já assinado nunca dependa de locale.
+
+## Termos de responsabilidade versionados, e modelo até alguém revisar
+
+Os textos dos termos são configuráveis pelo Admin, mas editar **nunca altera** uma versão existente:
+cria a próxima, porque os aceites já dados apontam para a versão exata que a pessoa leu. Toda versão
+nasce como `MODELO` (pendente de revisão jurídica) e o documento imprime esse aviso; só vira
+`APROVADO` quando o Admin registra a revisão (quem e quando, auditado). Foi uma decisão deliberada
+não apresentar cláusulas como validadas por quem não é jurídico: os textos iniciais são um ponto de
+partida. A assinatura eletrônica é **simples**: o usuário reconfirma a senha, e o aceite guarda o
+texto exato de cada declaração, a versão do termo, data/hora, uma assinatura SHA-256 e IP/navegador
+(esses dois só aparecem pro Admin, e são dado pessoal — a empresa pode decidir parar de gravá-los). A
+senha errada responde 403 (e não 401) porque o cliente HTTP trata 401 como sessão expirada e
+derrubaria o login.
+
+## Logo oficial por upload, sem SVG e sem recompressão
+
+A identidade (logo, nome e rodapé institucionais) é configuração da plataforma, editável pelo Admin e
+lida **sem login** — o login e a tela inicial já precisam dela. Sem nada configurado, vale a marca
+padrão da USAI: o sistema nunca fica sem identidade. O upload aceita só PNG, JPEG e WebP (SVG pode
+carregar script e virar XSS armazenado se aberto direto) e guarda o arquivo exatamente como veio, sem
+recompressão, pra preservar qualidade e proporção; a imagem é exibida com altura fixa e largura
+automática, sem distorcer. Ao trocar a logo, o arquivo antigo é apagado — e só se estiver dentro da
+pasta de logos, nunca um caminho qualquer vindo do banco.
+
+## CORS restrito às origens do front
+
+A API e o WebSocket aceitavam qualquer origem (`cors()` e `origin: '*'`). Agora só o front autorizado:
+por padrão `localhost:5173` (Vite ou o container do compose) e, em produção, as URLs de
+`CORS_ORIGINS` (separadas por vírgula). Chamadas sem cabeçalho `Origin` (curl, servidor a servidor,
+testes) seguem funcionando — o CORS é uma proteção do navegador. Esqueceu de configurar no deploy: o
+front não consegue chamar a API, por isso a variável está na lista do [Deploy](Deploy).
 
 ## Auditoria de isolamento entre condomínios (RNF06)
 
