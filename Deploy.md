@@ -63,6 +63,9 @@ próprio, atrás de HTTPS.
 | `CORS_ORIGINS` | URL(s) do front (separadas por vírgula). **Sem ela só o front local é aceito** e o front publicado não consegue chamar a API nem o WebSocket |
 | `ASAAS_API_KEY`, `ASAAS_BASE_URL`, `ASAAS_WEBHOOK_TOKEN` | Integração de pagamento; o webhook só pode ser registrado no Asaas depois que a URL pública existir |
 | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `DATABASE_URL`, `UPLOADS_DIR` | Autenticação, banco e pasta de uploads |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Envio do e-mail de acesso do síndico. **Sem `SMTP_HOST` o e-mail não sai**: o conteúdo (com o link) vai só para o log do servidor. Funciona com Gmail (senha de app), Outlook ou o SMTP da instituição |
+| `APP_URL` | Endereço público do front, usado nos links dos e-mails (ex.: `https://usai.exemplo.com`) |
+| `PLANO_TESTE_ATIVO` | Deixe `false`. Só ligue durante o teste do Asaas em produção (ver abaixo) |
 
 Depois do deploy: revisar os **termos de responsabilidade** (aba Termos do Admin) e enviar a **logo
 oficial** (aba Identidade) — enquanto isso valem os textos modelo e a marca padrão.
@@ -71,3 +74,28 @@ oficial** (aba Identidade) — enquanto isso valem os textos modelo e a marca pa
 disco local (`apps/backend/uploads/`, configurável via env `UPLOADS_DIR`) — precisa de um **volume
 persistente** montado nesse caminho, senão as fotos somem a cada novo deploy/restart do container.
 O mesmo vale pra **logo oficial** (`uploads/marca/`).
+
+**Antes de abrir para o público:**
+
+- O limitador de contratações (8 por hora por IP) é **em memória** e vale para uma instância só. Atrás de
+  proxy ou balanceador é preciso configurar `trust proxy` no Express, senão todos os visitantes aparecem
+  com o mesmo IP.
+- Rodar `npx prisma migrate deploy` (as migrações de assinatura e de períodos criam `assinaturas`,
+  `cobrancas_assinatura` e `tokens_acesso`).
+
+## Testar o Asaas em produção (plano de teste de R$ 5,00)
+
+O Asaas **recusa cobranças abaixo de R$ 5,00** (por isso o plano de teste custa R$ 5,00, e não R$ 2,00).
+Para validar a conta de produção gastando o mínimo:
+
+1. No ambiente de produção, configure `ASAAS_API_KEY` e `ASAAS_BASE_URL` de produção e registre o webhook
+   do Asaas apontando para `https://<seu-dominio>/api/webhooks/asaas`, com o mesmo `ASAAS_WEBHOOK_TOKEN`.
+2. Configure o SMTP e o `APP_URL` (o e-mail de acesso depende deles).
+3. Ligue `PLANO_TESTE_ATIVO=true` e reinicie o backend: o card **Plano de teste** aparece abaixo dos planos.
+4. Contrate o plano de teste, pague o PIX de R$ 5,00 e confira: status vira "ativa", o e-mail chega e o link
+   cria a senha.
+5. **Desligue `PLANO_TESTE_ATIVO` e reinicie.** Se ficasse ligado, qualquer visitante poderia contratar um
+   condomínio por R$ 5. Assinaturas já criadas no plano de teste continuam funcionando.
+
+Se a rede oscilar, o cliente do Asaas tenta de novo (até 3 vezes) apenas quando o pedido comprovadamente
+não chegou; cada falha vai para o log com o código do erro (`ENOTFOUND`, `UND_ERR_CONNECT_TIMEOUT`...).

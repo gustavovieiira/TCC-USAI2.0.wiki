@@ -19,7 +19,8 @@ ambiente privado por condomínio.
 ## Perfis de usuário
 
 - **Morador** — anuncia, solicita e aluga itens dentro do próprio condomínio.
-- **Síndico** — gerencia o link de acesso e o PIN do condomínio, acompanha as locações ativas.
+- **Síndico** — contrata o plano do condomínio (pagando por PIX), recebe o acesso por e-mail, convida os
+  moradores com o link e o PIN, acompanha as locações ativas e recebe a comissão de 10% de cada aluguel.
 - **Admin USAI** — controla o financeiro global da plataforma, aprova/rejeita saques, gerencia os
   condomínios cadastrados.
 
@@ -32,6 +33,7 @@ ambiente privado por condomínio.
 | Banco de dados | MySQL + Prisma ORM |
 | Autenticação | JWT (access + refresh) + bcrypt |
 | Tempo real | Socket.IO (chat, notificações e avisos de pagamento) |
+| E-mail | Nodemailer (SMTP configurável) — acesso do síndico após o pagamento |
 | Pagamentos | Asaas (PIX, sandbox) — ver [Requisitos Funcionais](Requisitos-Funcionais#pagamentos-m3--asaas) |
 | Infraestrutura | Docker + Docker Compose |
 | CI/CD | GitHub Actions |
@@ -62,5 +64,14 @@ sobre papel, tipografia serifada, cantos recortados como motivo assinatura, ver
 [Decisões Técnicas](Decisoes-Tecnicas)). O isolamento lógico entre condomínios (RNF06) foi auditado
 ponta a ponta — nenhuma violação encontrada. Ver [Requisitos Funcionais](Requisitos-Funcionais) para
 o detalhamento módulo a módulo.
+
+**Modelo de negócio (SaaS).** O condomínio contrata a USAI por **plano** (pelo número de contas de
+morador: de R$ 149 a R$ 799 por mês) e **período** (mensal, trimestral, semestral ou anual, com até 20%
+de desconto), tudo por PIX. Confirmado o pagamento, o síndico recebe por e-mail um link de uso único para
+criar a senha, e no painel pega o link e o PIN para os moradores. Mensalidade vencida suspende o acesso dos
+moradores (o síndico continua entrando para pagar). A **tela inicial pública** explica a plataforma, a
+segurança das negociações, a responsabilidade pelo material alugado e os 10% que ficam com o condomínio.
+Os valores são fictícios; ver [Decisões Técnicas](Decisoes-Tecnicas#preços-posicionamento-premium-e-o-plano-que-se-paga)
+e [Requisitos Funcionais](Requisitos-Funcionais#planos-e-contratação-pelo-síndico-saas).
 
 Repositório: [github.com/gustavovieiira/TCC-USAI2.0](https://github.com/gustavovieiira/TCC-USAI2.0)

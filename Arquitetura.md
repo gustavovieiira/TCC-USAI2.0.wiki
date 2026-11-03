@@ -32,7 +32,7 @@ Os componentes internos do Backend API e como se relacionam.
 > **Nota:** este é o modelo original da RFC. O código atual organiza as mesmas responsabilidades em
 > módulos por domínio (`auth`, `itens`, `locacoes`, `saques`, `sindico`, `admin`) mais `mural`,
 > `conversas` (que absorveu o antigo módulo `mensagens`), `pagamentos`, `notificacoes`, `lancamentos`
-> (livro-razão), `movimentacoes` (retirada/devolução, termos e aceite) e `configuracao` (logo e identidade), adicionados
+> (livro-razão), `movimentacoes` (retirada/devolução, termos e aceite), `configuracao` (logo e identidade) e `assinaturas` (planos, contratação e cobrança do condomínio), adicionados
 > depois da RFC — sem correspondência direta nesta figura. Ver
 > [Requisitos Funcionais](Requisitos-Funcionais) para o mapeamento módulo a módulo com o código.
 
@@ -51,10 +51,10 @@ O backend segue arquitetura em camadas, um módulo por domínio
 
 Camada `common/` (`apps/backend/src/common/`) concentra o que é transversal: cliente Prisma singleton,
 logger (Winston), erros de domínio tipados (`AppError`/`NotFoundError`/`ForbiddenError`/...),
-middleware central de tratamento de erro, guarda de autenticação JWT + RBAC (`authGuard`/`requireRole`).
+middleware central de tratamento de erro, guarda de autenticação JWT + RBAC (`authGuard`/`requireRole`), envio de e-mail (`mailer`), limitador de requisições por IP (`rateLimit`), validação de CPF/CNPJ (`documento`) e o valor mínimo de cobrança (`valores`).
 
 Módulos implementados até agora: `auth`, `itens`, `locacoes`, `pagamentos`, `saques`, `sindico`,
-`admin`, `mural`, `conversas`, `notificacoes`, `lancamentos`, `movimentacoes` e `configuracao` (os sete
+`admin`, `mural`, `conversas`, `notificacoes`, `lancamentos`, `movimentacoes`, `configuracao` e `assinaturas` (os oito
 últimos sem numeração própria na RFC original — ver [Requisitos Funcionais](Requisitos-Funcionais)). O chat da locação vive em
 `conversas` (antes era o módulo `mensagens`). Mais detalhes de cada um em
 [Requisitos Funcionais](Requisitos-Funcionais).

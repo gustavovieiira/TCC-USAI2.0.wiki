@@ -24,6 +24,7 @@ inteiro da RFC.
 | RF06 | Morador publica item pra locação, vinculado ao próprio condomínio | [`itens.service.ts#criar`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/itens/itens.service.ts) |
 | — | **Identificação do bem** (todos opcionais, o que o dono souber informar): fabricante, modelo, número de série e lista de acessórios que acompanham. Aparece no detalhe do item e no documento de retirada/devolução; item sem esses dados continua válido | `itens.schemas.ts`, `Item` em `schema.prisma`, `PublicarItemPage.tsx` |
 | RF07 | Dono edita ou remove o próprio item (remoção é lógica — `ativo=false` — pra preservar histórico de locações) | `itens.service.ts#atualizar` / `#remover` |
+| — | **Diária mínima de R$ 5,00** ao publicar ou editar um item: é o menor valor que o Asaas aceita numa cobrança, e como toda locação tem ao menos 1 dia, o total sempre pode ser cobrado por PIX. O pedido de locação e a geração da cobrança também recusam total abaixo do mínimo (protege itens antigos com diária menor) | `common/valores.ts`, `itens.schemas.ts`, `locacoes.service.ts`, `pagamentos.service.ts`, `features/itens/valores.ts` |
 | RF08 | Catálogo lista apenas itens ativos, com filtro por categoria | `itens.service.ts#listarPorCondominio` |
 | RN02 | Catálogo é escopado por condomínio — morador só vê itens do próprio condomínio | mesmo local — `where: { condominioId }` |
 
@@ -186,6 +187,37 @@ transferido. Estados: `PENDENTE → APROVADO | REJEITADO`, e `APROVADO → PAGO`
 | Escopado por condomínio; só os dois participantes têm acesso | `conversas.service.ts#buscarEVerificarOuFalhar` |
 | Notificação chega mesmo numa conversa recém-criada: todo socket entra numa sala pessoal (`usuario:<id>`) ao conectar, e o envio transmite pra essa sala além da sala da conversa — sem isso, quem recebe a primeira mensagem de um chat novo só via o aviso depois de recarregar a página | `realtime/socket.ts`, `conversas.service.ts#buscarOutroParticipanteId` |
 
+## Planos e contratação pelo síndico (SaaS)
+
+O condomínio contrata a USAI por **plano** (pelo número de contas de morador) e por **período**
+(mensal, trimestral, semestral ou anual, com desconto), sempre por PIX. Os valores abaixo são
+**fictícios** (projeto acadêmico) e ficam todos num só arquivo, [`planos.ts`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/assinaturas/planos.ts); a vitrine, a cobrança e o
+limite leem dele.
+
+| Plano | Contas de morador | Mensal | Trimestral (−5%) | Semestral (−10%) | Anual (−20%) |
+|---|---|---|---|---|---|
+| Essencial | até 20 | R$ 149 | R$ 425 | R$ 805 | R$ 1.430 |
+| Condomínio | até 60 | R$ 299 | R$ 852 | R$ 1.615 | R$ 2.870 |
+| Grande | até 150 | R$ 499 | R$ 1.422 | R$ 2.695 | R$ 4.790 |
+| Premium | até 300 | R$ 799 | R$ 2.277 | R$ 4.315 | R$ 7.670 |
+
+O valor de cada período é meses × mensalidade, menos o desconto, arredondado para reais inteiros.
+
+| Requisito | Descrição | Código |
+|---|---|---|
+| — | Vitrine pública (sem login): planos e períodos, com o preço de cada combinação | `GET /api/assinaturas/planos`, [`assinaturas.service.ts`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/assinaturas/assinaturas.service.ts) `#listarPlanos` |
+| — | **Contratação pública**: valida CPF/CNPJ, cria condomínio e síndico **inativos** e gera cliente e cobrança PIX no Asaas. Repetir com o mesmo e-mail devolve a mesma contratação; voltar antes de pagar trocando plano ou período cancela o PIX antigo e abre outro. Se o Asaas falhar, o cadastro é desfeito (não sobra condomínio pendente) | `assinaturas.service.ts#contratar` / `#reconfigurarPendente` |
+| — | **Confirmação do pagamento** (webhook e conferência periódica de 30 s): ativa condomínio e síndico, libera os dias do período pago somados ao que já vale (30, 90, 180 ou 365) e envia por e-mail um link de uso único. Reentrega do mesmo evento não ativa nem soma de novo | `assinaturas.service.ts#confirmarCobranca`, `pagamentos.service.ts#confirmarPagamento` |
+| — | **Criação da senha pelo link do e-mail** (vale 48 h, uso único, só o hash SHA-256 do token fica no banco); já devolve a sessão. A senha nunca viaja por e-mail | `auth.service.ts#definirSenha`, `TokenAcesso` em `schema.prisma` |
+| — | Acompanhamento público da contratação: status, link do PIX e reenvio do e-mail de acesso (no mínimo 1 min entre pedidos; recusado se a senha já foi criada) | `#consultarStatus`, `#reenviarAcesso` |
+| — | **Limite de moradores**: com o plano cheio, novos cadastros são recusados (`LIMITE_MORADORES`); conta só moradores ativos | `auth.service.ts#cadastrarMorador` |
+| — | **Renovação**: o síndico gera o PIX da próxima cobrança e pode trocar de período (o painel mostra o preço e a economia de cada um). O preço contratado vale nas renovações mesmo que a tabela mude | `#gerarCobrancaRenovacao`, `#obterPainel` |
+| — | **Suspensão**: vencida há mais de 5 dias, a assinatura é suspensa e o condomínio fica inativo. Moradores não entram; o síndico sim (precisa pagar). Pagando, reativa | `#suspenderVencidas`, `auth.service.ts#garantirCondominioEmDia` |
+| — | Condomínios cadastrados antes pelo Admin não têm assinatura nem limite | `#obterPainel` devolve `null` |
+| — | Proteção das rotas públicas: limitador por IP (8 contratações por hora) e validação de CPF/CNPJ pelos dígitos verificadores | `common/rateLimit.ts`, `common/documento.ts` |
+| — | **Plano de teste de R$ 5,00** (o mínimo do Asaas), usado só para validar a conta em produção: fica fora da vitrine e da contratação a menos que `PLANO_TESTE_ATIVO=true`, e nunca entra na recomendação do calculador | `planos.ts#planosDisponiveis` |
+| — | E-mail por SMTP configurável (`SMTP_*`, `MAIL_FROM`, `APP_URL`); sem SMTP o conteúdo vai para o log do servidor, o que permite testar o fluxo inteiro localmente | `common/mailer.ts` |
+
 ## Painel do síndico
 
 | Descrição | Código |
@@ -193,6 +225,8 @@ transferido. Estados: `PENDENTE → APROVADO | REJEITADO`, e `APROVADO → PAGO`
 | Síndico lista os moradores vinculados ao próprio condomínio | [`sindico.service.ts#listarMoradores`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/sindico/sindico.service.ts) |
 | Síndico acompanha as locações ativas do condomínio | `sindico.service.ts#listarLocacoesAtivas` |
 | Síndico recebe a **comissão** dos 10% de cada aluguel pago no condomínio, vê o extrato detalhado (com origem e taxa) e saca pelo mesmo fluxo dos moradores | `lancamentos.service.ts`, `SaquesPage.tsx` |
+| **Convidar moradores**: o painel mostra o link completo de cadastro e o PIN, com botões para copiar cada um e uma mensagem de convite pronta | `ConviteMoradores.tsx` |
+| **Plano**: nome e período, moradores usados × limite (barra de uso), vencimento, aviso 7 dias antes, PIX da renovação com troca de período | `CartaoAssinatura.tsx`, `assinaturas.service.ts#obterPainel` |
 | Síndico gerencia o PIN de acesso do condomínio | `sindico.service.ts#atualizarPin` |
 | Síndico remove um morador quando precisar — remoção lógica (`User.ativo=false`), preserva itens/locações/mensagens já existentes e bloqueia login futuro | `sindico.service.ts#removerMorador` |
 | Acesso restrito ao papel `SINDICO` | `sindico.routes.ts` — `requireRole('SINDICO')` |
@@ -213,16 +247,20 @@ transferido. Estados: `PENDENTE → APROVADO | REJEITADO`, e `APROVADO → PAGO`
 
 | Tela | Descrição | Código |
 |---|---|---|
-| Catálogo | Grid responsivo, busca por texto e filtro por categoria | [`CatalogoPage.tsx`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/frontend/src/pages/CatalogoPage.tsx) |
+| Tela inicial (pública) | Explica a plataforma: itens, serviços e ajuda entre vizinhos (pelo Mural), como funciona, **segurança em cada negociação** (só vizinhos, aprovação do dono, PIX confirmado, termo, aceite com senha, documento e histórico), **quem responde pelo material alugado** (cláusulas do termo), os **10% de cada locação que ficam com o condomínio** (exemplo de R$ 100 = R$ 90 + R$ 10), planos e preços com calculador, perguntas frequentes e chamadas para contratar. Só afirma o que o sistema faz hoje | `LandingPage.tsx`, `PlanosPrecos.tsx` |
+| Contratar | Plano, período (com o desconto), dados do condomínio e do síndico, resumo com o valor e a economia | `ContratarPage.tsx` |
+| Acompanhar contratação | Valor e link do PIX; consulta o status a cada 5 s e, confirmado, avisa que o acesso foi enviado por e-mail (com reenvio) | `AcompanharContratacaoPage.tsx` |
+| Criar senha | Destino do link do e-mail: define a primeira senha e entra direto no painel do síndico | `DefinirSenhaPage.tsx` |
+| Catálogo | Grid responsivo; busca por título, categoria, descrição, fabricante e modelo; filtro por categoria; contador "N itens de M" e "Limpar filtros"; **lista com rolagem própria** (a página não cresce) | [`CatalogoPage.tsx`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/frontend/src/pages/CatalogoPage.tsx) |
 | Publicar item | Formulário de criação com upload de foto (JPEG/PNG/WebP, disco local via Multer) e a **identificação do bem** opcional: fabricante, modelo, nº de série e lista de acessórios | `PublicarItemPage.tsx`, `apps/backend/src/modules/itens/upload.middleware.ts` |
 | Detalhe do item | Identificação do bem (quando informada); solicitar locação com cálculo de diárias/valor em tempo real e campo de finalidade do uso; esconde o formulário se o usuário logado for o dono (RN04 refletida na UI) | `ItemDetalhePage.tsx` |
-| Minhas locações | Abas "Como locatário"/"Recebidas"; aprovar/rejeitar; pagar via PIX; finalidade do uso; **retirada e devolução** dentro do cartão (registrar entrega/devolução, lista de documentos, convite pra aceitar o termo); botão **Mensagens** que abre o chat da locação em Conversas; recarrega sozinha quando chega aviso | `MinhasLocacoesPage.tsx`, `MovimentacoesLocacao.tsx` |
+| Minhas locações | Abas "Como locatário"/"Recebidas"; **filtro por situação** (todas, em aberto, ativas, encerradas) com contagem; aprovar/rejeitar; pagar via PIX; finalidade do uso; **retirada e devolução** dentro do cartão (registrar entrega/devolução, lista de documentos, convite pra aceitar o termo); botão **Mensagens** que abre o chat da locação em Conversas; recarrega sozinha quando chega aviso | `MinhasLocacoesPage.tsx`, `MovimentacoesLocacao.tsx` |
 | Saques e extrato | (morador e síndico) Resumo (disponível / aluguéis recebidos / comissões / sacado / a caminho / em análise); abas **Extrato** — entradas em verde com a origem e a conta da taxa, saídas em vermelho, quem pagou — e **Pedir saque**; seção "O que você pagou" com a quebra dono × taxa. Listas com rolagem; **cada card abre os detalhes e gera recibo** | `SaquesPage.tsx`, `ExtratoView.tsx`, `features/saques/detalhes.ts` |
 | Notificações | Sino no header com contador de não lidas (todos os papéis), aviso no canto ao chegar uma nova e página `/notificacoes` (marcar uma ou todas como lidas; clicar abre a tela do assunto) | `NotificacoesBell.tsx`, `NotificacoesPage.tsx`, `features/notificacoes/` |
 | Documento de retirada/devolução | Documento numerado, pronto pra imprimir/salvar em PDF, com formulário de **conferência e aceite** (declarações desmarcadas + senha), cancelar registro e registrar retificação | `MovimentacaoPage.tsx`, `DocumentoMovimentacao.tsx` |
-| Mural | Feed único estilo rede social — composer "o que está acontecendo?" (toggle Post/Preciso de ajuda), avatar, selo de papel (Síndico/Admin), tempo relativo, comentários públicos, "marcar como atendido" e exclusão (autor ou síndico) | `MuralPage.tsx`, `PostDetalhePage.tsx`, `features/mural/PostCard.tsx` |
+| Mural | Feed com **filtro por tipo** (avisos, pedidos de ajuda) e rolagem própria; estilo rede social — composer "o que está acontecendo?" (toggle Post/Preciso de ajuda), avatar, selo de papel (Síndico/Admin), tempo relativo, comentários públicos, "marcar como atendido" e exclusão (autor ou síndico) | `MuralPage.tsx`, `PostDetalhePage.tsx`, `features/mural/PostCard.tsx` |
 | Conversas | Um só lugar para os chats das locações e os abertos pelo Mural (`ConversarButton` ou busca por nome): prévia, contador de não lidas, legenda do tipo, chat em tempo real via WebSocket; a conversa de locação mostra o item e leva pra Locações | `MinhasConversasPage.tsx`, `ConversaPage.tsx`, `features/conversas/` |
-| Painel do síndico | Dados do condomínio (link, PIN editável), moradores e locações ativas | `SindicoPage.tsx` |
+| Painel do síndico | Cartão do plano, convite para moradores (link, PIN e mensagem prontos), PIN editável, moradores (com busca) e locações ativas | `SindicoPage.tsx` |
 | Painel do Admin USAI | Abas Financeiro (resumo e taxas; saques em três blocos com recibo), **Extratos** (qualquer usuário e conta da USAI), **Documentos**, **Termos**, **Identidade** (logo oficial), Condomínios (cadastrar/ativar) e Síndicos (criar conta) | `AdminPage.tsx`, `features/admin/` |
 | Perfil | Dados da conta (nome, e-mail, apartamento, papel), edição do próprio nome/apartamento/CPF, e um dashboard de indicadores por papel — saldo/itens/locações pro morador, moradores/locações ativas pro síndico, condomínios/saques pendentes pro admin. Acessado pelo chip no header; "Sair" mora aqui, não solto no header | `PerfilPage.tsx`, `AuthService.atualizarPerfil` |
 
@@ -230,9 +268,9 @@ Navegação (`components/layout/AppShell.tsx`) é **baseada no papel do usuário
 telas do próprio papel (`RoleRoute` redireciona se não bate), mais `/perfil`, comum a todos. O
 **Mural é a página inicial** de morador e síndico — `homeRouteFor(papel)` (`lib/authStorage.ts`)
 resolve pra onde vai o login, o clique no logo "USAI" e o fallback do `RoleRoute` (Admin USAI, que
-ainda não acessa o Mural, cai no próprio painel). Layout responsivo: nav superior no desktop, barra
+ainda não acessa o Mural, cai no próprio painel). Layout até 1536 px de largura, com listas de altura limitada e rolagem própria (`ListaRolavel`) e filtros com contagem (`FiltroChips`). Layout responsivo: nav superior no desktop, barra
 de navegação inferior fixa no mobile. Identidade visual própria — ver
-[Decisões Técnicas](Decisoes-Tecnicas). 244 testes (Vitest + Testing Library); o backend tem 452 testes (Jest + Supertest) e o
+[Decisões Técnicas](Decisoes-Tecnicas). 299 testes (Vitest + Testing Library); o backend tem 551 testes (Jest + Supertest) e o
 SonarCloud mantém o quality gate verde com cobertura de código novo acima de 85% (meta do playbook:
 25%).
 
@@ -251,5 +289,13 @@ salvar em PDF — sem biblioteca extra. Só operação concluída (saque pago, a
   conferência periódica confirma os pagamentos (validada ponta a ponta no sandbox do Asaas).
 - **Deploy em nuvem pública** — ver [Deploy](Deploy). Antes dele, definir `CORS_ORIGINS` com a URL do
   front (o padrão só libera o front local).
+- **E-mail de verdade** — configurar `SMTP_*`, `MAIL_FROM` e `APP_URL` no ambiente do deploy; sem isso o
+  link de acesso do síndico só aparece no log do servidor.
+- **Testar o Asaas em produção** com o plano de teste de R$ 5,00 (ligar `PLANO_TESTE_ATIVO` só durante o
+  teste) — ver [Deploy](Deploy).
+- **Catálogo de serviços** — hoje serviços (eletricista, maquiadora etc.) funcionam pelo **Mural** (pedir
+  ajuda ou divulgar o trabalho, combinando pelo chat); um catálogo próprio, com preço e agendamento, não existe.
+- **"Esqueci minha senha" e cancelamento de assinatura** — ainda não existem. PIX Automático (cobrança
+  recorrente sem ação do síndico) também ficou como melhoria futura.
 - **Revisão jurídica dos termos de responsabilidade** — os textos entregues são modelos; a empresa/
   condomínio deve revisá-los, editar o que for preciso e registrar a aprovação na aba **Termos**.

@@ -283,3 +283,108 @@ notificações de conversa. `realtime/emitter.ts` guarda a instância do servido
 `server.ts` pra que o serviço de pagamentos consiga avisar um usuário específico fora do ciclo de
 conexão. São avisados quem pagou (`PAGA`), o dono do item e cada locatário que perdeu a corrida
 (`CANCELADA`) — e a tela de Minhas locações atualiza sozinha.
+
+## Planos por número de contas, com períodos que dão desconto
+
+O condomínio paga por **plano** (quantas contas de morador ativas cabem: 20, 60, 150 ou 300) e por
+**período** (mensal, trimestral, semestral ou anual, com 0%, 5%, 10% e 20% de desconto). Contar **contas
+cadastradas**, e não todos os moradores do prédio, é proposital: nem todo mundo se cadastra, e a tela inicial
+pergunta "quantas pessoas devem usar a USAI?" para o síndico não comprar plano maior que o necessário.
+Faixas, preços e descontos moram num único arquivo ([`planos.ts`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/assinaturas/planos.ts)); a cobrança, o limite e a vitrine leem dele,
+então mudar um número não exige tocar em mais nada. O **preço contratado vale nas renovações** (fica gravado
+na assinatura), mesmo que a tabela mude depois, e cada cobrança carrega o valor e os **dias** do período pago.
+
+## Preços: posicionamento premium e o plano que se paga
+
+Os valores (de R$ 149 a R$ 799 por mês) são **fictícios**, de um projeto acadêmico, e foram definidos pelo autor
+para posicionar o produto como premium. Os descontos crescem com o prazo (o mensal é o mais caro por mês)
+para incentivar pagamento adiantado.
+
+Dois argumentos sustentam o preço, e vale conhecer os limites de cada um:
+
+- **A taxa do Asaas é pequena perto da mensalidade.** Segundo um artigo do próprio Asaas, cobrar por PIX tem
+  tarifa só quando o cliente paga: R$ 0,99 por cobrança nos três primeiros meses e R$ 1,99 depois. Isso é cerca
+  de 1,3% do plano mais barato (R$ 149) e menos de 0,3% do mais caro. **Confirmar a tabela vigente** antes de
+  usar esses números em qualquer cálculo.
+- **A comissão de 10% pode pagar o plano.** O condomínio recebe 10% de cada locação; o plano de R$ 149 se paga
+  sozinho com cerca de R$ 1.490 por mês em aluguéis entre os moradores. Quanto mais caro o plano, mais volume é
+  preciso, então esse argumento é mais forte nos planos menores. Os 10% valem só para locações pagas pela
+  plataforma, não para serviços combinados fora dela.
+
+Não há comparação com preços de outros sistemas de condomínio nesta Wiki porque nenhuma foi levantada com
+fonte; se a banca perguntar, esse é o ponto a pesquisar.
+
+## O condomínio nasce inativo e só ativa quando o PIX é confirmado
+
+Na contratação, o condomínio e a conta do síndico são criados **inativos**, junto com a cobrança no Asaas.
+Só a confirmação do pagamento (webhook ou conferência periódica) ativa os dois e dispara o e-mail de acesso.
+Assim ninguém usa a plataforma sem pagar, e uma contratação abandonada não vira condomínio fantasma: ela
+fica pendente, e repetir a contratação com o mesmo e-mail retoma a mesma. Se o Asaas falhar logo depois de
+gravarmos o cadastro, o cadastro é **desfeito** na hora. A confirmação é idempotente: o mesmo evento chegando
+duas vezes não ativa nem soma período duas vezes (a cobrança só vira "paga" uma vez, via atualização
+condicional).
+
+## O acesso do síndico é um link de uso único, nunca uma senha por e-mail
+
+Depois do pagamento, o síndico recebe um **link** para criar a própria senha, e não uma senha provisória.
+Senha em texto num e-mail é má prática (fica na caixa de entrada, em backups e em encaminhamentos). O token
+é aleatório, vale 48 horas, serve **uma única vez** e só o **hash SHA-256** dele fica no banco: quem ler o
+banco não consegue usar um link pendente. Se expirar, o síndico pede outro na tela de acompanhamento (com
+intervalo de 1 minuto entre pedidos); depois que a senha foi criada, o reenvio é recusado.
+
+## Suspensão por falta de pagamento: o morador para, o síndico continua entrando
+
+Mensalidade vencida há mais de 5 dias suspende a assinatura e inativa o condomínio. **Moradores não conseguem
+entrar** (nem renovar a sessão), mas o **síndico continua entrando**, porque é ele quem precisa pagar para
+reativar. Pagar reativa na hora, a partir da data do pagamento. Condomínios criados antes dos planos não têm
+assinatura e nunca são suspensos.
+
+## O valor mínimo de R$ 5,00 vem do Asaas, não de um palpite
+
+Ao testar um plano de R$ 2,00 no sandbox, o Asaas respondeu que a cobrança "não pode ser menor que R$ 5,00".
+Esse é o piso, então ele virou regra da plataforma: **diária mínima de R$ 5,00** ao publicar ou editar um
+item. Como toda locação tem pelo menos 1 dia, a diária mínima garante que o total sempre possa ser cobrado.
+A regra vive em `common/valores.ts` e é aplicada em três pontos: o schema do item, o pedido de locação (que
+protege itens antigos com diária menor) e a geração da cobrança, que nem chama o Asaas se o total estiver
+abaixo. No frontend o mesmo valor está em `features/itens/valores.ts`; os dois precisam ficar iguais.
+
+## O plano de teste fica atrás de uma chave de ambiente
+
+Para validar a conta do Asaas em produção sem comprar um plano de verdade, existe o plano `TESTE` (R$ 5,00,
+até 3 contas). Se ele fosse público, qualquer visitante poderia contratar um condomínio por R$ 5 e o produto
+perderia o valor que o preço premium quer passar. Por isso ele só aparece (na vitrine e na contratação)
+quando `PLANO_TESTE_ATIVO=true`, aparece num card separado e **nunca é recomendado** pelo calculador. É para
+ligar durante o teste e desligar depois; assinaturas já criadas nele continuam funcionando.
+
+## Nova tentativa na chamada ao Asaas só quando o pedido não chegou
+
+Em desenvolvimento a chamada ao Asaas falhava de vez em quando por DNS e conexão instáveis na rede
+(`ENOTFOUND`, `UND_ERR_CONNECT_TIMEOUT`), em rajadas curtas. O cliente agora tenta de novo, **até 3 vezes com
+pausa crescente**, mas **só** nos erros em que o pedido comprovadamente não chegou ao Asaas (conexão
+reaproveitada já fechada, recusa, DNS, timeout ao conectar). Erro devolvido pelo Asaas e timeout de resposta
+**nunca** são repetidos: repetir uma cobrança que talvez tenha sido criada duplicaria o pedido. Cada falha vai
+para o log com o código do erro.
+
+## A tela inicial só promete o que o sistema faz
+
+A pedido do autor, a tela pública passou a explicar a plataforma, a segurança e os 10% do condomínio. A regra
+foi **afirmar só o que existe**: sem depoimentos nem números de usuários (seriam inventados) e sem promessa de
+validade jurídica do termo (os textos ainda são modelo). Serviços como eletricista e maquiadora aparecem como o
+que são hoje: pedidos e ofertas pelo **Mural**, combinados pelo chat privado. Um catálogo de serviços com
+preço e agendamento seria uma funcionalidade nova, e prometê-la antes de existir criaria um risco na banca.
+
+## Listas com rolagem própria e filtros com contagem
+
+Listas longas (catálogo, mural, locações, conversas, comentários, moradores) esticavam a página inteira. O
+componente `ListaRolavel` limita a altura à janela e rola por dentro, mantendo cabeçalho, filtros e formulários
+sempre à vista; ele é focável pelo teclado (`role="region"` + `tabindex`), pois uma região rolável precisa de
+foco para ser rolada sem mouse. `FiltroChips` traz filtros em botões com contagem (`aria-pressed`). Junto
+vieram melhorias de uso: o catálogo busca por categoria, descrição, fabricante e modelo (antes só o título,
+embora o campo prometesse mais), as locações filtram por situação e o mural por tipo.
+
+## Limitador de requisições nas rotas públicas
+
+A contratação é pública e cada uma cria cliente e cobrança no Asaas, então ela tem um limitador por IP (8 por
+hora). É **em memória**, suficiente para uma instância; atrás de proxy é preciso configurar `trust proxy`, e
+com várias instâncias seria necessário um armazenamento compartilhado. Fica desligado nos testes automatizados
+(o teste do próprio limitador o liga explicitamente).
