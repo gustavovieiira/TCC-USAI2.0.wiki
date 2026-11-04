@@ -207,16 +207,20 @@ O valor de cada período é meses × mensalidade, menos o desconto, arredondado 
 |---|---|---|
 | — | Vitrine pública (sem login): planos e períodos, com o preço de cada combinação | `GET /api/assinaturas/planos`, [`assinaturas.service.ts`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/assinaturas/assinaturas.service.ts) `#listarPlanos` |
 | — | **Contratação pública**: valida CPF/CNPJ, cria condomínio e síndico **inativos** e gera cliente e cobrança PIX no Asaas. Repetir com o mesmo e-mail devolve a mesma contratação; voltar antes de pagar trocando plano ou período cancela o PIX antigo e abre outro. Se o Asaas falhar, o cadastro é desfeito (não sobra condomínio pendente) | `assinaturas.service.ts#contratar` / `#reconfigurarPendente` |
-| — | **Confirmação do pagamento** (webhook e conferência periódica de 30 s): ativa condomínio e síndico, libera os dias do período pago somados ao que já vale (30, 90, 180 ou 365) e envia por e-mail um link de uso único. Reentrega do mesmo evento não ativa nem soma de novo | `assinaturas.service.ts#confirmarCobranca`, `pagamentos.service.ts#confirmarPagamento` |
-| — | **Criação da senha pelo link do e-mail** (vale 48 h, uso único, só o hash SHA-256 do token fica no banco); já devolve a sessão. A senha nunca viaja por e-mail | `auth.service.ts#definirSenha`, `TokenAcesso` em `schema.prisma` |
+| — | **Confirmação do pagamento** (webhook e conferência periódica de 30 s): só com o PIX **recebido** (`RECEIVED`) ativa condomínio e síndico, libera os dias do período pago somados ao que já vale (30, 90, 180 ou 365) e envia o e-mail de acesso com o **recibo**. Reentrega do mesmo evento não ativa nem soma de novo | `assinaturas.service.ts#confirmarCobranca`, `pagamentos.service.ts#confirmarPagamento` |
+| — | **E-mail de acesso do síndico**: HTML com a marca (tabelas e CSS inline, logo anexada), versão em texto, recibo do pagamento (número, data, pagador com documento mascarado, plano, período, vigência e valor), explicação do login e próximos passos; cabeçalhos para reduzir spam e contatos de suporte no rodapé | [`assinaturas.emails.ts`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/assinaturas/assinaturas.emails.ts), `common/mailer.ts` |
+| — | **Criação da senha pelo link do e-mail** (código de 43 caracteres, **sem prazo** até a senha ser criada, só o hash SHA-256 fica no banco); já devolve a sessão. Reenviar o e-mail não derruba os links anteriores; criar a senha invalida todos. Link cortado avisa que está incompleto. A senha nunca viaja por e-mail | `auth.service.ts#definirSenha`, `TokenAcesso` em `schema.prisma` |
 | — | Acompanhamento público da contratação: status, link do PIX e reenvio do e-mail de acesso (no mínimo 1 min entre pedidos; recusado se a senha já foi criada) | `#consultarStatus`, `#reenviarAcesso` |
+| — | **Esqueci minha senha**: pede o link pelo e-mail (resposta sempre igual, exista a conta ou não; 1 pedido por minuto por conta, 10 por hora por IP); o link vale **1 hora**, é de uso único, e ao trocar a senha todos os links pendentes da conta deixam de valer. Não faz login: a pessoa entra depois por **Entrar** | `auth.service.ts#solicitarRedefinicaoSenha` / `#redefinirSenha`, [`auth.emails.ts`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/auth/auth.emails.ts), `POST /api/auth/esqueci-senha` e `/redefinir-senha` |
 | — | **Limite de moradores**: com o plano cheio, novos cadastros são recusados (`LIMITE_MORADORES`); conta só moradores ativos | `auth.service.ts#cadastrarMorador` |
 | — | **Renovação**: o síndico gera o PIX da próxima cobrança e pode trocar de período (o painel mostra o preço e a economia de cada um). O preço contratado vale nas renovações mesmo que a tabela mude | `#gerarCobrancaRenovacao`, `#obterPainel` |
 | — | **Suspensão**: vencida há mais de 5 dias, a assinatura é suspensa e o condomínio fica inativo. Moradores não entram; o síndico sim (precisa pagar). Pagando, reativa | `#suspenderVencidas`, `auth.service.ts#garantirCondominioEmDia` |
 | — | Condomínios cadastrados antes pelo Admin não têm assinatura nem limite | `#obterPainel` devolve `null` |
 | — | Proteção das rotas públicas: limitador por IP (8 contratações por hora) e validação de CPF/CNPJ pelos dígitos verificadores | `common/rateLimit.ts`, `common/documento.ts` |
 | — | **Plano de teste de R$ 5,00** (o mínimo do Asaas), usado só para validar a conta em produção: fica fora da vitrine e da contratação a menos que `PLANO_TESTE_ATIVO=true`, e nunca entra na recomendação do calculador | `planos.ts#planosDisponiveis` |
-| — | E-mail por SMTP configurável (`SMTP_*`, `MAIL_FROM`, `APP_URL`); sem SMTP o conteúdo vai para o log do servidor, o que permite testar o fluxo inteiro localmente | `common/mailer.ts` |
+| — | E-mail por SMTP configurável (`SMTP_*`, `MAIL_FROM`, `MAIL_REPLY_TO`, `APP_URL`); sem SMTP o conteúdo vai para o log do servidor, o que permite testar o fluxo inteiro localmente. Cada envio registra no log se foi aceito ou recusado. `npm run smtp:testar` valida a conexão e `npm run email:previa` gera uma prévia em HTML | `common/mailer.ts`, `scripts/smtp-testar.ts`, `scripts/email-previa.ts` |
+| — | O cliente criado no Asaas fica com as **notificações do Asaas desligadas** (elas expunham o nome e o CPF do titular da conta); a USAI avisa por conta própria | `pagamentos/asaas.client.ts#criarCliente` |
+| — | Falha de rede ao chamar o Asaas é repetida até 3 vezes, só quando o pedido comprovadamente não chegou | `asaas.client.ts#enviar` |
 
 ## Painel do síndico
 
@@ -250,7 +254,9 @@ O valor de cada período é meses × mensalidade, menos o desconto, arredondado 
 | Tela inicial (pública) | Explica a plataforma: itens, serviços e ajuda entre vizinhos (pelo Mural), como funciona, **segurança em cada negociação** (só vizinhos, aprovação do dono, PIX confirmado, termo, aceite com senha, documento e histórico), **quem responde pelo material alugado** (cláusulas do termo), os **10% de cada locação que ficam com o condomínio** (exemplo de R$ 100 = R$ 90 + R$ 10), planos e preços com calculador, perguntas frequentes e chamadas para contratar. Só afirma o que o sistema faz hoje | `LandingPage.tsx`, `PlanosPrecos.tsx` |
 | Contratar | Plano, período (com o desconto), dados do condomínio e do síndico, resumo com o valor e a economia | `ContratarPage.tsx` |
 | Acompanhar contratação | Valor e link do PIX; consulta o status a cada 5 s e, confirmado, avisa que o acesso foi enviado por e-mail (com reenvio) | `AcompanharContratacaoPage.tsx` |
-| Criar senha | Destino do link do e-mail: define a primeira senha e entra direto no painel do síndico | `DefinirSenhaPage.tsx` |
+| Criar senha | Destino do link do e-mail: define a primeira senha e entra direto no painel do síndico; explica que o login daqui em diante é pelo e-mail e a senha, e leva à página Entrar | `DefinirSenhaPage.tsx` |
+| Esqueci minha senha / Nova senha | Atalho na tela de login; pede o e-mail, confirma sem dizer se a conta existe e, pelo link recebido, troca a senha e manda entrar | `EsqueciSenhaPage.tsx`, `RedefinirSenhaPage.tsx` |
+| Suporte | Bloco "Precisa de ajuda?" com WhatsApp e e-mail no rodapé da tela inicial e nas telas de acesso; botão "Suporte" no cabeçalho de quem está logado, que abre o WhatsApp com uma mensagem pronta | `ContatoSuporte.tsx`, `lib/suporte.ts`, `AppShell.tsx` |
 | Catálogo | Grid responsivo; busca por título, categoria, descrição, fabricante e modelo; filtro por categoria; contador "N itens de M" e "Limpar filtros"; **lista com rolagem própria** (a página não cresce) | [`CatalogoPage.tsx`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/frontend/src/pages/CatalogoPage.tsx) |
 | Publicar item | Formulário de criação com upload de foto (JPEG/PNG/WebP, disco local via Multer) e a **identificação do bem** opcional: fabricante, modelo, nº de série e lista de acessórios | `PublicarItemPage.tsx`, `apps/backend/src/modules/itens/upload.middleware.ts` |
 | Detalhe do item | Identificação do bem (quando informada); solicitar locação com cálculo de diárias/valor em tempo real e campo de finalidade do uso; esconde o formulário se o usuário logado for o dono (RN04 refletida na UI) | `ItemDetalhePage.tsx` |
@@ -270,8 +276,8 @@ telas do próprio papel (`RoleRoute` redireciona se não bate), mais `/perfil`, 
 resolve pra onde vai o login, o clique no logo "USAI" e o fallback do `RoleRoute` (Admin USAI, que
 ainda não acessa o Mural, cai no próprio painel). Layout até 1536 px de largura, com listas de altura limitada e rolagem própria (`ListaRolavel`) e filtros com contagem (`FiltroChips`). Layout responsivo: nav superior no desktop, barra
 de navegação inferior fixa no mobile. Identidade visual própria — ver
-[Decisões Técnicas](Decisoes-Tecnicas). 299 testes (Vitest + Testing Library); o backend tem 551 testes (Jest + Supertest) e o
-SonarCloud mantém o quality gate verde com cobertura de código novo acima de 85% (meta do playbook:
+[Decisões Técnicas](Decisoes-Tecnicas). 314 testes (Vitest + Testing Library); o backend tem 621 testes (Jest + Supertest) e o
+SonarCloud mantém o quality gate verde com cobertura de código novo acima de 90% (meta do playbook:
 25%).
 
 ### Recibo e detalhes
@@ -290,12 +296,13 @@ salvar em PDF — sem biblioteca extra. Só operação concluída (saque pago, a
 - **Deploy em nuvem pública** — ver [Deploy](Deploy). Antes dele, definir `CORS_ORIGINS` com a URL do
   front (o padrão só libera o front local).
 - **E-mail de verdade** — configurar `SMTP_*`, `MAIL_FROM` e `APP_URL` no ambiente do deploy; sem isso o
-  link de acesso do síndico só aparece no log do servidor.
+  link de acesso do síndico só aparece no log do servidor. Hoje o envio usa uma conta Gmail com senha de app
+  (e o primeiro e-mail caiu no spam): para produção, usar um domínio próprio com SPF, DKIM e DMARC.
 - **Testar o Asaas em produção** com o plano de teste de R$ 5,00 (ligar `PLANO_TESTE_ATIVO` só durante o
   teste) — ver [Deploy](Deploy).
 - **Catálogo de serviços** — hoje serviços (eletricista, maquiadora etc.) funcionam pelo **Mural** (pedir
   ajuda ou divulgar o trabalho, combinando pelo chat); um catálogo próprio, com preço e agendamento, não existe.
-- **"Esqueci minha senha" e cancelamento de assinatura** — ainda não existem. PIX Automático (cobrança
-  recorrente sem ação do síndico) também ficou como melhoria futura.
+- **Cancelamento de assinatura** — ainda não existe. PIX Automático (cobrança recorrente sem ação do
+  síndico) também ficou como melhoria futura.
 - **Revisão jurídica dos termos de responsabilidade** — os textos entregues são modelos; a empresa/
   condomínio deve revisá-los, editar o que for preciso e registrar a aprovação na aba **Termos**.

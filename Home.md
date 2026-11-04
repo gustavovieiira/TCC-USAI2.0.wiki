@@ -67,8 +67,10 @@ o detalhamento módulo a módulo.
 
 **Modelo de negócio (SaaS).** O condomínio contrata a USAI por **plano** (pelo número de contas de
 morador: de R$ 149 a R$ 799 por mês) e **período** (mensal, trimestral, semestral ou anual, com até 20%
-de desconto), tudo por PIX. Confirmado o pagamento, o síndico recebe por e-mail um link de uso único para
-criar a senha, e no painel pega o link e o PIN para os moradores. Mensalidade vencida suspende o acesso dos
+de desconto), tudo por PIX. Só quando o Asaas confirma que o dinheiro chegou, o síndico recebe por e-mail um link (sem
+prazo, até criar a senha) com o **recibo do pagamento**, e no painel pega o link e o PIN para os moradores.
+Quem esquecer a senha recupera a conta por um link de 1 hora enviado por e-mail. O suporte é pelo WhatsApp e
+pelo e-mail da USAI, na tela inicial, no login e dentro da plataforma. Mensalidade vencida suspende o acesso dos
 moradores (o síndico continua entrando para pagar). A **tela inicial pública** explica a plataforma, a
 segurança das negociações, a responsabilidade pelo material alugado e os 10% que ficam com o condomínio.
 Os valores são fictícios; ver [Decisões Técnicas](Decisoes-Tecnicas#preços-posicionamento-premium-e-o-plano-que-se-paga)

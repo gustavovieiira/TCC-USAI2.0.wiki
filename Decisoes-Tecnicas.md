@@ -324,13 +324,85 @@ gravarmos o cadastro, o cadastro é **desfeito** na hora. A confirmação é ide
 duas vezes não ativa nem soma período duas vezes (a cobrança só vira "paga" uma vez, via atualização
 condicional).
 
-## O acesso do síndico é um link de uso único, nunca uma senha por e-mail
+## O acesso do síndico é um link para criar a senha, nunca uma senha por e-mail
 
 Depois do pagamento, o síndico recebe um **link** para criar a própria senha, e não uma senha provisória.
-Senha em texto num e-mail é má prática (fica na caixa de entrada, em backups e em encaminhamentos). O token
-é aleatório, vale 48 horas, serve **uma única vez** e só o **hash SHA-256** dele fica no banco: quem ler o
-banco não consegue usar um link pendente. Se expirar, o síndico pede outro na tela de acompanhamento (com
-intervalo de 1 minuto entre pedidos); depois que a senha foi criada, o reenvio é recusado.
+Senha em texto num e-mail é má prática (fica na caixa de entrada, em backups e em encaminhamentos). O código
+do link tem 32 bytes aleatórios (43 caracteres em base64url) e só o **hash SHA-256** dele fica no banco: quem
+ler o banco não consegue usar um link pendente.
+
+**O link não tem prazo: vale até o síndico criar a senha.** A versão anterior vencia em 48 horas e um reenvio
+derrubava o e-mail anterior; no teste real isso fez o síndico clicar num link "inválido" e ficar sem saber o
+que fazer. Agora qualquer e-mail enviado funciona até a senha ser criada; ao criá-la, **todos** os links
+pendentes daquele síndico deixam de valer de uma vez (uma transação marca todos como usados). Se o link vier
+**cortado** na hora de copiar e colar (o tamanho confere com os 43 caracteres), a resposta é
+`TOKEN_INCOMPLETO` com uma explicação clara, em vez de um "link inválido" genérico; link já usado devolve
+`SENHA_JA_CRIADA` e explica que o acesso agora é pela página **Entrar**, com e-mail e senha. O pedido de novo
+e-mail na tela de acompanhamento tem intervalo de 1 minuto e é recusado depois que a senha foi criada.
+
+## O e-mail só sai depois que o dinheiro cai, e leva o recibo
+
+O e-mail de acesso é o comprovante de que o condomínio está ativo, então ele só é enviado quando o Asaas
+confirma o **recebimento** do PIX (status `RECEIVED`): o webhook passa a distinguir `PAYMENT_RECEIVED` dos
+demais eventos, e a conferência periódica só confirma cobranças `RECEIVED`. O e-mail traz o **recibo do
+pagamento** (número, data e hora, forma, pagador com o CPF/CNPJ mascarado, plano, período, vigência e valor),
+a explicação do login (e-mail e senha criada, pelo botão "Entrar") e os próximos passos.
+
+O layout é feito de tabelas com CSS inline (clientes de e-mail não leem CSS externo nem SVG), a logo vai
+**anexada ao e-mail** (`cid:`) porque imagem em `localhost` não carrega, e há uma versão em texto simples. Para
+reduzir a chance de cair no spam: assunto específico com o nome do condomínio, cabeçalhos
+`Auto-Submitted` e `X-Auto-Response-Suppress`, `Reply-To` configurável (`MAIL_REPLY_TO`) e o resultado de cada
+envio registrado no log (aceito ou recusado, com a resposta do servidor). No teste com Gmail o primeiro e-mail
+caiu no spam; por isso o e-mail e a tela de acompanhamento orientam a marcar "não é spam". **A solução de
+verdade é um domínio próprio com SPF, DKIM e DMARC**, que fica para o deploy.
+
+Dois comandos ajudam a conferir sem enviar para um cliente: `npm run smtp:testar -- voce@exemplo.com` valida a
+conexão e o login do SMTP e envia o e-mail de acesso de teste para o endereço informado, e `npm run email:previa` gera
+`previa-email-acesso.html` para ver o e-mail no navegador. A prévia grava sempre num arquivo de nome fixo,
+sem aceitar caminho pela linha de comando (apontamento S8707, "path traversal", do SonarCloud).
+
+## O Asaas não envia e-mail ao cliente
+
+Ao criar o cliente no Asaas, as notificações dele ficam desligadas (`notificationDisabled`). No teste real o
+Asaas mandou "Seu pagamento foi confirmado" para o e-mail informado **com o nome e o CPF do titular da conta
+Asaas**, como se ele fosse o vendedor, e ainda duplicava o que a USAI já envia. A USAI avisa o cliente por
+conta própria, com o recibo. Um ponto que continua: a página da fatura do Asaas (o comprovante do PIX) mostra o
+nome do titular da conta; para esconder isso seria preciso uma conta com CNPJ, decisão do deploy.
+
+## "Esqueci minha senha": link curto, uso único e resposta que não entrega nada
+
+Quem perde a senha pede um link em `/esqueci-senha`. O link vale **1 hora** (muito menos que o de primeiro
+acesso, porque aqui já existe uma senha a proteger) e serve uma vez. Escolhas de segurança:
+
+- A resposta é **sempre a mesma** (202 e a mesma mensagem), exista a conta ou não, e o e-mail é enviado em
+  segundo plano. Nem o texto nem o tempo de resposta revelam quais e-mails estão cadastrados.
+- Só o hash SHA-256 do código fica no banco, como no link de primeiro acesso.
+- Limites: 1 pedido por minuto por conta e 10 por hora por IP. Conta desativada não recebe o e-mail.
+- O link tem um **tipo** (`tokens_acesso.tipo`: `ACESSO` ou `REDEFINICAO`): um não serve no lugar do outro.
+- Ao trocar a senha, todos os links pendentes da conta deixam de valer. Não há login automático: a pessoa
+  volta para **Entrar** e usa a senha nova, o que evita que um link vazado já abra uma sessão.
+
+## Canais de suporte num lugar só
+
+O e-mail e o WhatsApp de suporte moram em `apps/frontend/src/lib/suporte.ts` e aparecem no rodapé da tela
+inicial, nas telas de acesso (entrar, cadastro, criar senha, contratar), no cabeçalho de quem está logado
+(botão "Suporte" que abre o WhatsApp com uma mensagem pronta) e no rodapé dos e-mails. No e-mail os contatos
+estão escritos à parte (o backend não importa código do frontend), então trocar um contato exige mexer nos dois
+lugares.
+
+## Testes automatizados nunca mandam e-mail de verdade
+
+O `.env` local tem o SMTP configurado e o Prisma carrega o `.env` sozinho, então um teste que chegasse ao
+`SmtpMailer` enviaria e-mail real. Aconteceu uma vez, ao testar o "esqueci minha senha". Por isso
+`tests/setupEnv.ts` (configurado em `setupFiles` do Jest) esvazia `SMTP_HOST` antes de cada arquivo de teste:
+sem host, o e-mail só vai para o log.
+
+## O build compilado precisa trocar o alias `@/`
+
+O código usa `@/` como atalho de importação. O `tsc` não reescreve esse atalho no JavaScript gerado, então
+`node dist/server.js` quebrava com `Cannot find module '@/common/cors'`, e isso só aparece ao rodar o build
+(os testes e o `tsx` entendem o alias). O script de build agora roda `tsc` e depois `tsc-alias`, e o
+Dockerfile do backend usa o mesmo caminho.
 
 ## Suspensão por falta de pagamento: o morador para, o síndico continua entrando
 
@@ -385,6 +457,6 @@ embora o campo prometesse mais), as locações filtram por situação e o mural 
 ## Limitador de requisições nas rotas públicas
 
 A contratação é pública e cada uma cria cliente e cobrança no Asaas, então ela tem um limitador por IP (8 por
-hora). É **em memória**, suficiente para uma instância; atrás de proxy é preciso configurar `trust proxy`, e
+hora); o reenvio do acesso (10 por hora) e o "esqueci minha senha" (10 por hora) também têm o seu. É **em memória**, suficiente para uma instância; atrás de proxy é preciso configurar `trust proxy`, e
 com várias instâncias seria necessário um armazenamento compartilhado. Fica desligado nos testes automatizados
 (o teste do próprio limitador o liga explicitamente).

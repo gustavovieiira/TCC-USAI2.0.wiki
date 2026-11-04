@@ -63,7 +63,7 @@ próprio, atrás de HTTPS.
 | `CORS_ORIGINS` | URL(s) do front (separadas por vírgula). **Sem ela só o front local é aceito** e o front publicado não consegue chamar a API nem o WebSocket |
 | `ASAAS_API_KEY`, `ASAAS_BASE_URL`, `ASAAS_WEBHOOK_TOKEN` | Integração de pagamento; o webhook só pode ser registrado no Asaas depois que a URL pública existir |
 | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `DATABASE_URL`, `UPLOADS_DIR` | Autenticação, banco e pasta de uploads |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Envio do e-mail de acesso do síndico. **Sem `SMTP_HOST` o e-mail não sai**: o conteúdo (com o link) vai só para o log do servidor. Funciona com Gmail (senha de app), Outlook ou o SMTP da instituição |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`, `MAIL_REPLY_TO` | Envio do e-mail de acesso do síndico e do "esqueci minha senha". **Sem `SMTP_HOST` o e-mail não sai**: o conteúdo (com o link) vai só para o log do servidor. Funciona com Gmail (senha de app), Outlook ou o SMTP da instituição; em produção prefira um domínio próprio com SPF, DKIM e DMARC, ou o e-mail cai no spam. `MAIL_REPLY_TO` é opcional (endereço que recebe as respostas) |
 | `APP_URL` | Endereço público do front, usado nos links dos e-mails (ex.: `https://usai.exemplo.com`) |
 | `PLANO_TESTE_ATIVO` | Deixe `false`. Só ligue durante o teste do Asaas em produção (ver abaixo) |
 
@@ -81,7 +81,16 @@ O mesmo vale pra **logo oficial** (`uploads/marca/`).
   proxy ou balanceador é preciso configurar `trust proxy` no Express, senão todos os visitantes aparecem
   com o mesmo IP.
 - Rodar `npx prisma migrate deploy` (as migrações de assinatura e de períodos criam `assinaturas`,
-  `cobrancas_assinatura` e `tokens_acesso`).
+  `cobrancas_assinatura` e `tokens_acesso`; as seguintes tornam o link de acesso sem prazo e adicionam o
+  tipo do link, usado pelo "esqueci minha senha").
+- Conferir o e-mail antes de abrir: `npm run smtp:testar --workspace=apps/backend -- voce@exemplo.com` valida a conexão e o login
+  do SMTP e envia um e-mail de teste, e `npm run email:previa --workspace=apps/backend` gera uma prévia do e-mail de acesso.
+- O build do backend (`npm run build`) roda `tsc` e `tsc-alias`; sem o segundo passo o `node dist/server.js`
+  não encontra os módulos importados com `@/`. Vale rodar o servidor compilado uma vez antes do deploy.
+- A senha de app do Gmail usada nos testes não deve ir para produção: **revogue-a e crie outra** (ou use o SMTP
+  do domínio próprio).
+- A página da fatura do Asaas mostra o nome do titular da conta. Se isso não for desejado, o ideal é uma
+  conta Asaas com CNPJ.
 
 ## Testar o Asaas em produção (plano de teste de R$ 5,00)
 
