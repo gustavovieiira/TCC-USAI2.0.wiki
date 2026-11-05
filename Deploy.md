@@ -2,7 +2,7 @@
 
 ## Hoje: ambiente local via Docker Compose
 
-Pré-requisitos: Node.js 20+, Docker e Docker Compose.
+Pré-requisitos: Node.js 24+ (o repositório traz um `.nvmrc`), Docker e Docker Compose.
 
 ```bash
 git clone https://github.com/gustavovieiira/TCC-USAI2.0.git
@@ -20,12 +20,30 @@ npm run dev:backend    # API em http://localhost:3000
 npm run dev:frontend   # SPA em http://localhost:5173
 ```
 
-O seed cria um condomínio de teste (`residencial-jardim-europa`, PIN `1234`) — acesse
+O seed cria um condomínio de teste (`residencial-jardim-europa`, PIN `1234`), acesse
 `/cadastro?condominio=residencial-jardim-europa` no frontend pra testar o cadastro.
 
+> **Chave do Asaas no `.env`:** a chave começa com `$` (`$aact_...`) e precisa ficar entre **aspas simples**:
+> `ASAAS_API_KEY='$aact_...'`. Sem as aspas, o `docker compose` lê o `$` como variável e a chave chega vazia
+> no contêiner. O `apps/backend/.env.example` já traz o aviso.
+
 > Se a porta 3306 já estiver em uso na sua máquina por outro serviço MySQL, use um
-> `docker-compose.override.yml` local (gitignorado) remapeando a porta do serviço `mysql` — não é
+> `docker-compose.override.yml` local (gitignorado) remapeando a porta do serviço `mysql`, não é
 > necessário mexer no `docker-compose.yml` do repositório.
+
+## Imagens Docker
+
+As duas imagens (`apps/backend/Dockerfile` e `apps/frontend/Dockerfile`) usam `node:24-alpine`; o frontend é
+servido pelo nginx. Dois cuidados do backend, descobertos ao subir a imagem de produção de verdade pela
+primeira vez:
+
+- o estágio final copia o `node_modules` do estágio de **build**, onde o `prisma generate` rodou; copiar de
+  outro estágio deixava o cliente do Prisma sem ser gerado e o contêiner não iniciava;
+- a imagem instala o `openssl`, que o Prisma precisa no Alpine para escolher o motor certo.
+
+Em redes corporativas com inspeção de HTTPS, o `npm ci` dentro do `docker build` pode falhar com
+`SELF_SIGNED_CERT_IN_CHAIN` (o certificado do proxy não é conhecido pelo contêiner). É um limite do ambiente de
+rede, não do projeto; o CI do GitHub e redes sem esse proxy não são afetados.
 
 ## Observabilidade (Prometheus + Grafana)
 
@@ -33,21 +51,21 @@ O seed cria um condomínio de teste (`residencial-jardim-europa`, PIN `1234`) �
 docker compose up -d prometheus grafana
 ```
 
-- Prometheus: http://localhost:9090 — já vem configurado (`infra/prometheus.yml`) apontando pro
+- Prometheus: http://localhost:9090, já vem configurado (`infra/prometheus.yml`) apontando pro
   backend (`backend:3000`, o nome do serviço Docker).
-- Grafana: http://localhost:3001 (login padrão `admin`/`admin`) — o datasource do Prometheus e o
-  dashboard "USAI Backend — Visão Geral" já vêm provisionados automaticamente (arquivos em
+- Grafana: http://localhost:3001 (login padrão `admin`/`admin`), o datasource do Prometheus e o
+  dashboard "USAI Backend, Visão Geral" já vêm provisionados automaticamente (arquivos em
   `infra/grafana/`), sem precisar configurar nada na UI.
 
 > **Atenção:** o alvo `backend:3000` do Prometheus só existe quando o backend também roda como
 > container Docker (`docker compose up -d` incluindo o serviço `backend`). Se você estiver rodando o
 > backend localmente via `npm run dev` (fluxo descrito acima), o Prometheus não vai conseguir raspar
-> as métricas — é uma lacuna conhecida, ainda sem solução definitiva (ver `docs/progresso.md`).
+> as métricas, é uma lacuna conhecida, ainda sem solução definitiva (ver `docs/progresso.md`).
 
 ## Pendente: ambiente produtivo em nuvem
 
 O playbook do Portfólio exige a aplicação hospedada em um provedor de nuvem real com controle sobre a
-infraestrutura (AWS, GCP, Azure, Hostinger, servidor institucional) — **Vercel, Netlify e Render estão
+infraestrutura (AWS, GCP, Azure, Hostinger, servidor institucional), **Vercel, Netlify e Render estão
 proibidos**, mesmo com backend próprio. Esse deploy ainda não foi feito; é um dos itens pendentes antes
 do prazo de 30/11/2026.
 
@@ -68,10 +86,10 @@ próprio, atrás de HTTPS.
 | `PLANO_TESTE_ATIVO` | Deixe `false`. Só ligue durante o teste do Asaas em produção (ver abaixo) |
 
 Depois do deploy: revisar os **termos de responsabilidade** (aba Termos do Admin) e enviar a **logo
-oficial** (aba Identidade) — enquanto isso valem os textos modelo e a marca padrão.
+oficial** (aba Identidade), enquanto isso valem os textos modelo e a marca padrão.
 
 **Atenção pro dia do deploy:** o upload de fotos de item (`POST /api/itens/upload-imagem`) grava em
-disco local (`apps/backend/uploads/`, configurável via env `UPLOADS_DIR`) — precisa de um **volume
+disco local (`apps/backend/uploads/`, configurável via env `UPLOADS_DIR`), precisa de um **volume
 persistente** montado nesse caminho, senão as fotos somem a cada novo deploy/restart do container.
 O mesmo vale pra **logo oficial** (`uploads/marca/`).
 

@@ -1,13 +1,13 @@
 # Decisões Técnicas
 
-Registro das escolhas de engenharia que não são óbvias só de ler o código — o "por quê" por trás da
+Registro das escolhas de engenharia que não são óbvias só de ler o código, o "por quê" por trás da
 arquitetura. Para o histórico completo, dia a dia, veja
 [`docs/progresso.md`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/docs/progresso.md) no
 repositório; esta página resume as decisões que devem sobreviver mesmo que o diário cresça muito.
 
 ## Regra de negócio em `services/`, não no controller
 
-Os controllers só traduzem `Request`/`Response` e chamam o service — nenhuma regra de negócio mora
+Os controllers só traduzem `Request`/`Response` e chamam o service, nenhuma regra de negócio mora
 ali. Isso permite testar toda a lógica (cálculo de valor, RN de sobreposição de datas, permissões de
 dono/locatário) com o Prisma mockado, sem precisar de HTTP nem banco real. É o que viabiliza os
 testes unitários rápidos que sustentam a meta de cobertura de 75% no backend.
@@ -17,7 +17,7 @@ testes unitários rápidos que sustentam a meta de cobertura de 75% no backend.
 `AppError`/`NotFoundError`/`UnauthorizedError`/`ForbiddenError`/`ConflictError`
 ([`errors.ts`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/common/errors.ts))
 carregam `statusCode` e `code` próprios. Um middleware central (`errorHandler.ts`) sabe transformar
-cada um no status HTTP certo — sem `try/catch` repetido em cada controller.
+cada um no status HTTP certo, sem `try/catch` repetido em cada controller.
 
 ## Remoção de item é lógica (soft delete), não física
 
@@ -35,18 +35,18 @@ O módulo de conversas (`apps/backend/src/modules/conversas/`) expõe o históri
 envio/recebimento ao vivo é via Socket.IO
 ([`realtime/socket.ts`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/realtime/socket.ts)).
 Em vez de inventar um esquema de autenticação novo pro socket, o handshake usa o mesmo JWT de acesso
-do REST (`verifyAccessToken`, extraído de `authGuard.ts` pra ser reaproveitado fora do ciclo HTTP) —
+do REST (`verifyAccessToken`, extraído de `authGuard.ts` pra ser reaproveitado fora do ciclo HTTP),
 um único mecanismo de autenticação para toda a API.
 
 ## Pagamentos (Asaas): implementados por último, com repasse manual e taxa de 10%
 
-A integração com o Asaas — e a transição `APROVADA → PAGA` da locação — foi deliberadamente deixada
+A integração com o Asaas, e a transição `APROVADA → PAGA` da locação, foi deliberadamente deixada
 pro fim do desenvolvimento: é a peça mais arriscada (webhook, estado financeiro) e fazia mais sentido
 construí-la depois que catálogo, locação, chat e saque estivessem estáveis e testados. Só PIX nesta
 versão (menos estados de erro pra tratar), usando o sandbox do Asaas.
 
 **O dinheiro passa pela plataforma e o dono recebe por saque manual.** O Asaas cobra o locatário e o
-valor fica na conta da plataforma; o dono pede saque e o Admin aprova e paga fora do app — o fluxo de
+valor fica na conta da plataforma; o dono pede saque e o Admin aprova e paga fora do app, o fluxo de
 saque que já existia, sem mudança. Descartamos o split/subconta automática do Asaas porque exigiria
 que cada morador passasse por cadastro (KYC) no Asaas, e nada disso existe no modelo de dados.
 
@@ -56,37 +56,83 @@ que cada morador passasse por cadastro (KYC) no Asaas, e nada disso existe no mo
 retroativamente se a taxa mudasse. Hoje taxa e líquido são **gravados na locação** quando o pagamento
 confirma e, depois, passaram a ser registrados no livro-razão (ver [Taxa do condomínio no livro-razão](#a-taxa-do-condomínio-vai-pros-síndicos-registrada-num-livro-razão)).
 O líquido é arredondado a centavos e a taxa é a diferença, então taxa + líquido sempre fecham com o
-valor pago — a mesma lógica de uma nota fiscal: o valor do momento da venda não muda.
+valor pago, a mesma lógica de uma nota fiscal: o valor do momento da venda não muda.
 
 ## Backend antes do frontend (a partir do M4)
 
 Depois do módulo de autenticação (que já nasceu com UI), a decisão foi terminar os módulos de backend
 que faltam (mensagens, saques, síndico, admin) antes de construir as telas correspondentes no
-frontend — evita retrabalho de UI caso a API mude durante o desenvolvimento, e permite validar cada
+frontend, evita retrabalho de UI caso a API mude durante o desenvolvimento, e permite validar cada
 regra de negócio via testes + chamadas diretas (curl / cliente WebSocket) antes de haver interface.
 
 ## Primeiro uso de `requireRole` (RBAC por papel)
 
 O guard `requireRole(...papeis)` existia desde o M0 mas só passou a ser usado a partir do módulo de
-saques (rotas de avaliação — aprovar/rejeitar — exclusivas do papel `ADMIN`). É o primeiro módulo do
+saques (rotas de avaliação, aprovar/rejeitar, exclusivas do papel `ADMIN`). É o primeiro módulo do
 projeto com controle de acesso por papel, não só por dono do recurso.
 
 ## Identidade visual própria em vez de tema genérico
 
 O visual inicial (paleta azul/cinza, cantos arredondados, spinner circular) tinha cara de "SaaS
-genérico" — o oposto do que o playbook pede ("interface genérica ou desorganizada" é item de
-"o que deve ser evitado"). A solução: um sistema de design próprio, batizado internamente de
-"o mural da portaria, não o dashboard" — paleta terracota/jade sobre papel, tipografia serifada
-(Zilla Slab) pra títulos, avatares quadrados com hash de cor por nome, e principalmente um motivo
-visual assinatura (o "canto recortado", um `clip-path` aplicado via plugin Tailwind próprio a quase
-todo componente que "segura conteúdo"). Estados vazios ganharam texto de primeira pessoa
-("O mural tá em branco hoje") em vez de mensagens genéricas de sistema.
+genérico", o oposto do que o playbook pede ("interface genérica ou desorganizada" é item de "o que deve
+ser evitado"). A primeira resposta foi um sistema próprio batizado de "o mural da portaria" (terracota e
+jade sobre papel, tipografia serifada, "canto recortado" como motivo). Ela foi **substituída** pelo visual
+descrito em [Identidade visual: A Fachada](#identidade-visual-a-fachada), porque o resultado ainda parecia
+genérico demais para quem avalia. Estados vazios usam texto de primeira pessoa em vez de mensagens
+genéricas de sistema.
+
+## Identidade visual: A Fachada
+
+O redesenho total (em 5 etapas, um commit aprovado por etapa) partiu de uma imagem: **um prédio brasileiro
+visto à noite, em que cada janela acesa é um vizinho com algo para emprestar**. Só o nome USAI era fixo; logo,
+paleta, fonte e formas mudaram.
+
+- **Paleta:** petróleo (`#0D3B44`, `#14505B`) para o prédio, açafrão (`#FFC24B`) para a luz das janelas, coral
+  (`#FF6B4A`) para a ação principal, folha (verde) para confirmação e papel (`#FFF8EC`) para fundos claros. Os
+  tokens `fachada-*` ficam em `tailwind.config.ts`; a versão completa está em `apps/frontend/DESIGN.md`.
+- **Tipografia:** Bricolage Grotesque nos títulos e preços, Public Sans no texto e Caveat em anotações à mão.
+- **Cena da tela inicial** (`CenaHero.tsx`): SVG do prédio com 16 janelas que acendem em sequência; cada janela
+  com item é clicável e abre os detalhes, e uma cesta desce por uma corda entre os andares.
+- **O prédio reaparece no produto:** no painel do síndico, as janelas acesas representam os moradores
+  (`PredioMoradores.tsx`); nas telas de acesso, `JanelasAcendendo.tsx` repete o motivo.
+- **Acessibilidade e movimento:** contraste conferido (textos amarelos sobre fundo claro usam o tom escuro),
+  foco visível, rótulos nas janelas e `prefers-reduced-motion` desliga as animações.
+- **Texto:** sem travessão nos textos da interface, sem depoimentos nem números inventados (ver
+  [A tela inicial só promete o que o sistema faz](#a-tela-inicial-só-promete-o-que-o-sistema-faz)).
+
+## A janela da tela inicial tremia sob o mouse
+
+No SVG do prédio, cada janela era um `<g transform="translate(x y)">` com um efeito de hover feito em CSS
+(`transform: scale(1.06)`). Uma propriedade `transform` de CSS **substitui** o atributo `transform` do mesmo
+elemento, então ao passar o mouse a janela perdia o `translate`, deslizava para o canto do SVG, o mouse saía de
+cima dela e ela voltava, em ciclo. A correção separa os dois papéis: o grupo de fora guarda a posição e o grupo
+de dentro recebe o hover. Um teste (`CenaHero.test.tsx`) garante que o grupo clicável não tem `transform` e que o
+de fora tem o `translate`. A regra vale para qualquer elemento SVG: posição e efeito CSS não podem dividir o
+mesmo elemento.
+
+## Contratação mais curta
+
+A tela de contratação ficou longa demais depois do redesenho (cerca de 1.100 px no desktop, com o botão fora da
+primeira tela). Os planos viraram **linhas compactas** (nome e limite à esquerda, preço mensal à direita), o
+período virou um **seletor de uma linha** (nome, desconto e valor por mês) e os dados do síndico ficam em duas
+colunas, num card de cerca de 955 px. No celular, o total a pagar aparece logo antes da declaração, para o valor
+ser visto antes de confirmar. Campos, rótulos e regras são os mesmos.
+
+## Node 24 e uma imagem de produção que nunca tinha subido
+
+O Node 20 saiu de suporte em abril de 2026, então a aplicação migrou para o **Node 24** (CI, Dockerfiles,
+`.nvmrc`, `engines` do `package.json` e `@types/node` 24). Efeito colateral: o `@types/node` 24 deixou de
+trazer a biblioteca ES2022 para o TypeScript e o frontend passou a declará-la (`target` e `lib` `ES2022` no
+`tsconfig.app.json`). A migração foi validada com `tsc`, lint, os dois builds, todos os testes e as imagens
+Docker rodando. Ao subir a imagem do backend de verdade, apareceram dois defeitos antigos (cliente do Prisma não
+gerado na imagem final e falta de `openssl` no Alpine) e um do `docker compose`, em que a `ASAAS_API_KEY`,
+que começa com `$`, chegava vazia; ver [Deploy](Deploy#imagens-docker).
 
 ## Saldo de saque calculado dinamicamente, nunca armazenado
 
 `SaquesService.calcularSaldo` soma os lançamentos do livro-razão que afetam o saldo de quem pede
 (aluguel recebido já sem a taxa e, pro síndico, as comissões) e subtrai o que já foi aprovado/pago
-(`APROVADO` e `PAGO`) e o que está em análise (`PENDENTE`) — não existe uma coluna "saldo" na tabela
+(`APROVADO` e `PAGO`) e o que está em análise (`PENDENTE`), não existe uma coluna "saldo" na tabela
 `User` pra manter sincronizada. Vantagem: rejeitar um saque "restaura" o saldo de graça (é só
 matemática, não uma escrita a mais que alguém possa esquecer), e aprovar um saque não precisa de
 nenhum passo extra de "debitar". O valor sai do saldo **na aprovação**, não só quando o PIX é
@@ -110,7 +156,7 @@ bloqueia túneis como o ngrok) ele simplesmente não chega. Em vez de contornar 
 ganhou uma conferência periódica: a cada 30 s consulta no Asaas (`GET /payments/{id}`) as cobranças
 pendentes das últimas 2 semanas e confirma as já recebidas. `confirmarPagamento` já era idempotente
 (`updateMany` guardado por status), então webhook e conferência convivem sem risco de confirmar duas
-vezes — no deploy o webhook dá a resposta imediata e a conferência é a rede de segurança caso ele
+vezes, no deploy o webhook dá a resposta imediata e a conferência é a rede de segurança caso ele
 falhe ou atrase. Só liga com `ASAAS_API_KEY` configurada e nunca roda duas conferências ao mesmo
 tempo. Validado ponta a ponta no sandbox real (cobrança criada, PIX pago, locação virando `PAGA`,
 saldo refletindo a taxa).
@@ -118,31 +164,31 @@ saldo refletindo a taxa).
 ## Notificações persistidas que nunca derrubam a ação principal
 
 Cada ação relevante gera uma `Notificacao` gravada (sino + página) e empurrada ao vivo pela sala
-pessoal do Socket.IO. Duas decisões: (1) `NotificacoesService#notificar` **nunca lança** — a
+pessoal do Socket.IO. Duas decisões: (1) `NotificacoesService#notificar` **nunca lança**: a
 notificação é consequência de algo que já deu certo (um pagamento confirmado não pode "desfazer"
 porque o aviso falhou), então uma falha vira log; (2) os services recebem o `NotificacoesService` como
 dependência **opcional**, o que manteve os testes antigos verdes sem alteração e permitiu testar cada
 aviso (quem recebe, tipo e texto) separadamente. Notificação de outra pessoa responde 404, não 403, pra
-não vazar que ela existe. Mensagens de chat ficam de fora de propósito (seriam ruído) — têm o contador
+não vazar que ela existe. Mensagens de chat ficam de fora de propósito (seriam ruído), têm o contador
 de não lidas por conversa.
 
 ## Chat da locação e do Mural unificados, com não lidas gravadas
 
 O chat da locação nasceu como um módulo próprio (`Mensagem`, rotas e eventos de socket à parte), com um
-segundo chat — o do Mural — ao lado. Nos testes de usabilidade ficou claro que o usuário esperava ver
+segundo chat, o do Mural, ao lado. Nos testes de usabilidade ficou claro que o usuário esperava ver
 todas as mensagens num lugar só. O chat da locação virou uma `ConversaPrivada` com `locacaoId` único e
 `expiraEm` opcional (sem expiração), criada na primeira vez que alguém abre a conversa
 (`upsert` por `locacaoId`, que evita duplicar se os dois clicarem juntos). Um único tipo de sala de
 socket, um único histórico, uma única lista. A migration copiou o histórico (mesmos ids e datas) antes
 de apagar a tabela antiga. O "não lido" também deixou de viver só na memória do navegador: cada
-participante tem um `LidoEm` na conversa, e não lidas = mensagens do outro depois dele — sobrevive a
+participante tem um `LidoEm` na conversa, e não lidas = mensagens do outro depois dele, sobrevive a
 recarregar a página e a trocar de aparelho.
 
 ## Recibo pela impressão do navegador, sem biblioteca de PDF
 
 Os cards de saque e de aluguel abrem os detalhes e geram recibo. Em vez de uma biblioteca de PDF (mais
 uma dependência pra manter), "Gerar recibo" chama `window.print()` com CSS de impressão que esconde
-tudo menos o bloco do recibo — o diálogo do navegador já permite salvar em PDF. O card clicável
+tudo menos o bloco do recibo, o diálogo do navegador já permite salvar em PDF. O card clicável
 ignora cliques nos controles internos (botão, campo, formulário) e existe também um botão explícito
 "Ver detalhes" pro teclado e leitores de tela; o fundo do modal só fecha quando o clique é nele mesmo
 (corrige os avisos S6848 do SonarCloud sem perder acessibilidade).
@@ -152,12 +198,12 @@ ignora cliques nos controles internos (botão, campo, formulário) e existe tamb
 Quando a taxa de 10% passou a ir para o síndico do condomínio, "o que cada conta recebeu" deixou de
 caber em colunas da locação. O `Lancamento` é um **livro-razão**: cada entrada numa conta é um
 registro que não se edita, com a origem (locação), a base de cálculo, o percentual e, nas comissões,
-em quantos síndicos foi dividida — pra responder "de onde veio, que taxa foi, quem recebeu" sem
+em quantos síndicos foi dividida, pra responder "de onde veio, que taxa foi, quem recebeu" sem
 reconstruir nada. Decisões: (1) os síndicos **ativos** do condomínio dividem em partes iguais, em
 centavos, e o que sobra vai um centavo por vez pros primeiros, então a soma fecha sempre; (2) sem
 síndico ativo a taxa fica com a USAI (conta com `userId` nulo), e o texto do lançamento diz isso;
-(3) os lançamentos são gravados na **mesma transação** que passa a locação a `PAGA` — se gravar falhar,
-a locação não avança sem o dinheiro registrado; (4) os aluguéis já pagos **não foram alterados** — a
+(3) os lançamentos são gravados na **mesma transação** que passa a locação a `PAGA`, se gravar falhar,
+a locação não avança sem o dinheiro registrado; (4) os aluguéis já pagos **não foram alterados**: a
 migration os transformou em lançamentos com a taxa na conta da USAI, e conferimos que o saldo de
 todas as contas ficou idêntico antes e depois; (5) o Admin vê o extrato de qualquer usuário (chave PIX
 sem máscara, que ele usa pra pagar) e cada usuário vê só o próprio.
@@ -166,14 +212,14 @@ sem máscara, que ele usa pra pagar) e cada usuário vê só o próprio.
 
 A locação nunca saía de `PAGA`: `EM_ANDAMENTO` e `CONCLUIDA` existiam no modelo, mas ninguém as
 alcançava. Elas passaram a ser as consequências do aceite do termo de **retirada** (locatário
-recebe) e de **devolução** (dono recebe). Quem entrega registra; quem recebe confere e assina — a
+recebe) e de **devolução** (dono recebe). Quem entrega registra; quem recebe confere e assina, a
 confirmação de quem recebe é a que vale. O aceite e o avanço da locação acontecem na mesma transação,
 com compare-and-swap, então duas confirmações simultâneas ou uma locação que mudou no meio não geram
 estado pela metade. Três mecanismos tornam o documento confiável: (1) um **snapshot** de item, partes
-e locação gravado no registro — o documento não muda se o perfil ou o item mudarem depois; (2) o
+e locação gravado no registro, o documento não muda se o perfil ou o item mudarem depois; (2) o
 histórico **só acrescenta**, e correção é uma **retificação** com autor e data, nunca uma edição; (3)
 um **hash SHA-256** do documento inteiro + aceite, gravado ao concluir e reverificado a cada
-abertura — adulterar o banco "em silêncio" faz o documento mostrar "divergência" (coberto por teste).
+abertura, adulterar o banco "em silêncio" faz o documento mostrar "divergência" (coberto por teste).
 A ordenação das chaves do JSON que entra no hash é explícita, por unidade de código, pra que a
 impressão digital de um documento já assinado nunca dependa de locale.
 
@@ -186,18 +232,18 @@ nasce como `MODELO` (pendente de revisão jurídica) e o documento imprime esse 
 não apresentar cláusulas como validadas por quem não é jurídico: os textos iniciais são um ponto de
 partida. A assinatura eletrônica é **simples**: o usuário reconfirma a senha, e o aceite guarda o
 texto exato de cada declaração, a versão do termo, data/hora, uma assinatura SHA-256 e IP/navegador
-(esses dois só aparecem pro Admin, e são dado pessoal — a empresa pode decidir parar de gravá-los). A
+(esses dois só aparecem pro Admin, e são dado pessoal, a empresa pode decidir parar de gravá-los). A
 senha errada responde 403 (e não 401) porque o cliente HTTP trata 401 como sessão expirada e
 derrubaria o login.
 
 ## Logo oficial por upload, sem SVG e sem recompressão
 
 A identidade (logo, nome e rodapé institucionais) é configuração da plataforma, editável pelo Admin e
-lida **sem login** — o login e a tela inicial já precisam dela. Sem nada configurado, vale a marca
+lida **sem login**: o login e a tela inicial já precisam dela. Sem nada configurado, vale a marca
 padrão da USAI: o sistema nunca fica sem identidade. O upload aceita só PNG, JPEG e WebP (SVG pode
 carregar script e virar XSS armazenado se aberto direto) e guarda o arquivo exatamente como veio, sem
 recompressão, pra preservar qualidade e proporção; a imagem é exibida com altura fixa e largura
-automática, sem distorcer. Ao trocar a logo, o arquivo antigo é apagado — e só se estiver dentro da
+automática, sem distorcer. Ao trocar a logo, o arquivo antigo é apagado, e só se estiver dentro da
 pasta de logos, nunca um caminho qualquer vindo do banco.
 
 ## CORS restrito às origens do front
@@ -205,7 +251,7 @@ pasta de logos, nunca um caminho qualquer vindo do banco.
 A API e o WebSocket aceitavam qualquer origem (`cors()` e `origin: '*'`). Agora só o front autorizado:
 por padrão `localhost:5173` (Vite ou o container do compose) e, em produção, as URLs de
 `CORS_ORIGINS` (separadas por vírgula). Chamadas sem cabeçalho `Origin` (curl, servidor a servidor,
-testes) seguem funcionando — o CORS é uma proteção do navegador. Esqueceu de configurar no deploy: o
+testes) seguem funcionando, o CORS é uma proteção do navegador. Esqueceu de configurar no deploy: o
 front não consegue chamar a API, por isso a variável está na lista do [Deploy](Deploy).
 
 ## Auditoria de isolamento entre condomínios (RNF06)
@@ -214,8 +260,8 @@ Antes de mexer em qualquer coisa nova envolvendo dados sensíveis, foi feita uma
 conferido que `condominioId` nunca é lido de `req.body`/`query`/`params` em nenhum controller (sempre
 vem do JWT assinado pelo servidor), que toda busca por id combina `id + condominioId` no mesmo
 `where`, e que o servidor de WebSocket reaplica a mesma checagem antes de deixar um socket entrar
-numa sala. Nenhuma violação encontrada. A única exceção — Admin USAI pode postar no mural de qualquer
-condomínio informando o id — só é alcançável por contas com papel `ADMIN`, que nunca têm
+numa sala. Nenhuma violação encontrada. A única exceção, Admin USAI pode postar no mural de qualquer
+condomínio informando o id, só é alcançável por contas com papel `ADMIN`, que nunca têm
 `condominioId` fixo.
 
 ## Menu de conta como página, não dropdown
@@ -227,7 +273,7 @@ componente com `useEffect` de clique-fora e z-index pra gerenciar.
 
 ## Remoção de morador é lógica (soft delete), assim como item e condomínio
 
-Quando o síndico remove um morador, o registro vira `User.ativo=false` em vez de ser apagado — mesmo
+Quando o síndico remove um morador, o registro vira `User.ativo=false` em vez de ser apagado, mesmo
 padrão já usado em `Item.ativo` e `Condominio.ativo`. Um morador removido pode ter itens publicados,
 locações no histórico e mensagens trocadas; apagar o registro quebraria essas referências. Login e
 refresh de token passam a rejeitar contas inativas com 401; o registro só some de `listarMoradores`.
@@ -235,20 +281,20 @@ refresh de token passam a rejeitar contas inativas com 401; o registro só some 
 ## Notificação de conversa nova exige sala pessoal, não só a sala da conversa
 
 A primeira versão do aviso em tempo real de "chegou mensagem" reaproveitava a sala socket.io por
-conversa (`conversa:<id>`) que o chat já usava — cada cliente entrava nela via `conversa:entrar` ao
+conversa (`conversa:<id>`) que o chat já usava, cada cliente entrava nela via `conversa:entrar` ao
 carregar a lista de conversas existentes. Isso falha exatamente no caso mais comum: a **primeira**
 mensagem de uma conversa **nova**, porque quem recebe nunca entrou numa sala que não existia até
 aquele momento. A correção foi dar a cada socket uma sala pessoal (`usuario:<id>`), entrada
 automaticamente na conexão, e transmitir toda mensagem privada pra essa sala além da sala da conversa
 (`realtime/socket.ts`, `ConversasService.buscarOutroParticipanteId`). Achado testando manualmente com
-dois usuários (um deles simulado por script, sem UI) antes de considerar a feature pronta — não é um
+dois usuários (um deles simulado por script, sem UI) antes de considerar a feature pronta, não é um
 caso hipotético, é o fluxo real de "alguém te manda a primeira mensagem".
 
 ## Locação só trava o período quando é paga, não quando é aprovada
 
 Antes do M3, uma locação `APROVADA` já bloqueava o item no período pra todo mundo. Agora
 `STATUS_QUE_OCUPAM_PERIODO` é só `PAGA`/`EM_ANDAMENTO`: vários moradores podem pedir, e o dono pode
-aprovar, o mesmo item no mesmo fim de semana — quem **paga primeiro** leva. É mais realista pro uso
+aprovar, o mesmo item no mesmo fim de semana, quem **paga primeiro** leva. É mais realista pro uso
 (vários vizinhos interessados) e dispensa um job periódico de expiração ("cancela se não pagar em
 48h"). Efeito colateral intencional: o painel do síndico, que reaproveita a mesma constante, passa a
 mostrar como "locações ativas" só o que está de fato pago.
@@ -256,7 +302,7 @@ mostrar como "locações ativas" só o que está de fato pago.
 ## A corrida entre dois pagamentos é resolvida no banco, com compare-and-swap
 
 Ao confirmar um pagamento, a locação só vira `PAGA` via `updateMany` com a condição `status = 'APROVADA'`
-na própria cláusula `where` — um `UPDATE ... WHERE status = 'APROVADA'` é uma leitura "atual" no
+na própria cláusula `where`, um `UPDATE ... WHERE status = 'APROVADA'` é uma leitura "atual" no
 InnoDB, então duas transações concorrentes se serializam sozinhas e a segunda enxerga `count: 0`. Um
 `findUnique` seguido de `update` **não** serviria: seria uma leitura sem trava, e as duas transações
 poderiam ler `APROVADA` antes de qualquer uma gravar. Sem SQL cru nem `SELECT FOR UPDATE`, no mesmo estilo
@@ -269,7 +315,7 @@ no-op.
 
 Todos os outros controllers lançam erros de domínio e deixam o `errorHandler` virar 4xx/5xx. O webhook
 é de propósito a exceção: se respondesse erro por um bug nosso, o Asaas reenviaria o mesmo evento
-repetidamente (e pode até desativar a fila), e retry não conserta bug — só duplica ruído. Então ele
+repetidamente (e pode até desativar a fila), e retry não conserta bug, só duplica ruído. Então ele
 rejeita com 401 só token ausente/errado (e **nunca** compara `undefined === undefined`: sem
 `ASAAS_WEBHOOK_TOKEN` configurado, rejeita tudo), e depois de autenticado captura qualquer falha, loga e
 responde 200. Fica fora do `asyncHandler` por isso.
@@ -282,7 +328,7 @@ produto: tudo automático), reaproveitamos a **sala pessoal** `usuario:<id>` do 
 notificações de conversa. `realtime/emitter.ts` guarda a instância do servidor de sockets criada em
 `server.ts` pra que o serviço de pagamentos consiga avisar um usuário específico fora do ciclo de
 conexão. São avisados quem pagou (`PAGA`), o dono do item e cada locatário que perdeu a corrida
-(`CANCELADA`) — e a tela de Minhas locações atualiza sozinha.
+(`CANCELADA`), e a tela de Minhas locações atualiza sozinha.
 
 ## Planos por número de contas, com períodos que dão desconto
 

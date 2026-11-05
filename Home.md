@@ -1,40 +1,40 @@
 # USAI 2.0
 
 Plataforma web para compartilhamento e locação de itens ociosos entre moradores de condomínios
-residenciais. Projeto de Portfólio (TCC) — Engenharia de Software, Católica SC, 2026/2.
+residenciais. Projeto de Portfólio (TCC), Engenharia de Software, Católica SC, 2026/2.
 
-> Esta Wiki está sendo construída **incrementalmente, junto com o código** — cada página reflete o que
+> Esta Wiki está sendo construída **incrementalmente, junto com o código**: cada página reflete o que
 > já está implementado e testado, não um planejamento à parte. Para o dia a dia de desenvolvimento
 > (o que foi feito, por quê, onde encontrar no código), veja
 > [`docs/progresso.md`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/docs/progresso.md) no
-> repositório — esta Wiki é a versão organizada e pública desse trabalho.
+> repositório, esta Wiki é a versão organizada e pública desse trabalho.
 
 ## O problema
 
 Hoje o empréstimo e locação de itens entre vizinhos de condomínio acontece de forma informal, via
 grupos de WhatsApp: sem catálogo, sem histórico, sem controle de pagamento. A USAI organiza esse ciclo
-inteiro — anúncio, solicitação, aprovação, pagamento, acompanhamento e devolução — dentro de um
+inteiro, anúncio, solicitação, aprovação, pagamento, acompanhamento e devolução, dentro de um
 ambiente privado por condomínio.
 
 ## Perfis de usuário
 
-- **Morador** — anuncia, solicita e aluga itens dentro do próprio condomínio.
-- **Síndico** — contrata o plano do condomínio (pagando por PIX), recebe o acesso por e-mail, convida os
+- **Morador**: anuncia, solicita e aluga itens dentro do próprio condomínio.
+- **Síndico**: contrata o plano do condomínio (pagando por PIX), recebe o acesso por e-mail, convida os
   moradores com o link e o PIN, acompanha as locações ativas e recebe a comissão de 10% de cada aluguel.
-- **Admin USAI** — controla o financeiro global da plataforma, aprova/rejeita saques, gerencia os
+- **Admin USAI**: controla o financeiro global da plataforma, aprova/rejeita saques, gerencia os
   condomínios cadastrados.
 
 ## Stack
 
 | Camada | Tecnologia |
 |---|---|
-| Frontend | React + Vite + TypeScript + Tailwind CSS |
-| Backend | Node.js + Express + TypeScript |
+| Frontend | React + Vite + TypeScript + Tailwind CSS (Node 24) |
+| Backend | Node.js 24 + Express + TypeScript |
 | Banco de dados | MySQL + Prisma ORM |
 | Autenticação | JWT (access + refresh) + bcrypt |
 | Tempo real | Socket.IO (chat, notificações e avisos de pagamento) |
-| E-mail | Nodemailer (SMTP configurável) — acesso do síndico após o pagamento |
-| Pagamentos | Asaas (PIX, sandbox) — ver [Requisitos Funcionais](Requisitos-Funcionais#pagamentos-m3--asaas) |
+| E-mail | Nodemailer (SMTP configurável), acesso do síndico após o pagamento |
+| Pagamentos | Asaas (PIX, sandbox), ver [Requisitos Funcionais](Requisitos-Funcionais#pagamentos-m3-asaas) |
 | Infraestrutura | Docker + Docker Compose |
 | CI/CD | GitHub Actions |
 | Observabilidade | Prometheus + Grafana |
@@ -42,11 +42,11 @@ ambiente privado por condomínio.
 
 ## Navegue pela Wiki
 
-- **[Requisitos Funcionais](Requisitos-Funcionais)** — o que está especificado e o que já está
+- **[Requisitos Funcionais](Requisitos-Funcionais)**: o que está especificado e o que já está
   implementado, com link direto para o código.
-- **[Arquitetura](Arquitetura)** — diagramas C4 (contexto e containers).
-- **[Decisões Técnicas](Decisoes-Tecnicas)** — por que o projeto foi construído do jeito que foi.
-- **[Deploy](Deploy)** — como rodar o projeto hoje (local) e o que falta para produção.
+- **[Arquitetura](Arquitetura)**: diagramas C4 (contexto e containers).
+- **[Decisões Técnicas](Decisoes-Tecnicas)**: por que o projeto foi construído do jeito que foi.
+- **[Deploy](Deploy)**: como rodar o projeto hoje (local) e o que falta para produção.
 
 ## Status atual
 
@@ -59,10 +59,11 @@ recibo, **notificações persistidas**, documentos numerados com histórico, ret
 **verificação de integridade**, **logo oficial** configurável pelo Admin, painel do síndico, painel do
 Admin USAI e o Mural. O que falta é o deploy em nuvem (e, nele, registrar o webhook do Asaas,
 configurar `CORS_ORIGINS` e revisar juridicamente os termos). O **frontend cobre o mesmo conjunto**,
-com uma **identidade visual própria** ("o mural da portaria, não o dashboard" — paleta terracota/jade
-sobre papel, tipografia serifada, cantos recortados como motivo assinatura, ver
-[Decisões Técnicas](Decisoes-Tecnicas)). O isolamento lógico entre condomínios (RNF06) foi auditado
-ponta a ponta — nenhuma violação encontrada. Ver [Requisitos Funcionais](Requisitos-Funcionais) para
+com uma **identidade visual própria**, "A Fachada": um prédio brasileiro visto à noite, em que cada janela
+acesa é um vizinho com algo para emprestar (paleta petróleo, coral e açafrão; Bricolage Grotesque nos
+títulos; ver [Decisões Técnicas](Decisoes-Tecnicas#identidade-visual-a-fachada)). Listas e extratos têm
+**filtros com contagem**, a tela inicial tem um rodapé de suporte completo e a aplicação roda em **Node 24**. O isolamento lógico entre condomínios (RNF06) foi auditado
+ponta a ponta, nenhuma violação encontrada. Ver [Requisitos Funcionais](Requisitos-Funcionais) para
 o detalhamento módulo a módulo.
 
 **Modelo de negócio (SaaS).** O condomínio contrata a USAI por **plano** (pelo número de contas de
