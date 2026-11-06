@@ -503,6 +503,81 @@ embora o campo prometesse mais), as locações filtram por situação e o mural 
 ## Limitador de requisições nas rotas públicas
 
 A contratação é pública e cada uma cria cliente e cobrança no Asaas, então ela tem um limitador por IP (8 por
-hora); o reenvio do acesso (10 por hora) e o "esqueci minha senha" (10 por hora) também têm o seu. É **em memória**, suficiente para uma instância; atrás de proxy é preciso configurar `trust proxy`, e
+hora); o reenvio do acesso (10 por hora) e o "esqueci minha senha" (10 por hora) também têm o seu. É **em memória**, suficiente para uma instância; atrás de proxy é preciso informar `TRUST_PROXY`, e
 com várias instâncias seria necessário um armazenamento compartilhado. Fica desligado nos testes automatizados
-(o teste do próprio limitador o liga explicitamente).
+(o teste do próprio limitador o liga explicitamente). Os limites de login e de PIN são de outro tipo, descritos em
+[Limites que contam só as falhas](#limites-que-contam-só-as-falhas).
+
+## Segurança da informação: o servidor não sobe inseguro
+
+Em produção o backend **recusa iniciar** sem `JWT_ACCESS_SECRET` e `JWT_REFRESH_SECRET` (diferentes entre si e com 32
+caracteres ou mais), sem `CORS_ORIGINS` e, com o Asaas ligado, sem `ASAAS_WEBHOOK_TOKEN` (`common/config.ts`). Antes,
+a falta de um segredo caía em um valor padrão do código, e quem o conhecesse poderia forjar um login de Admin. Falhar
+no início é melhor do que rodar inseguro sem ninguém notar. Em desenvolvimento os valores padrão continuam valendo.
+Dois detalhes que acompanham: o algoritmo do JWT é fixado em HS256, e a comparação do PIN e do token do webhook é
+feita em tempo constante, para o tempo de resposta não revelar quantos caracteres batem.
+
+## Limites que contam só as falhas
+
+O PIN do condomínio tem 4 dígitos e a senha pode ser adivinhada por tentativa e erro, então login e cadastro ganharam
+limites que **só contam as respostas de falha** (`limitarFalhas` em `common/rateLimit.ts`): quem acerta de primeira nunca
+é barrado. No login são 8 falhas por conta e 40 por endereço, em 15 minutos; no cadastro, 10 falhas por endereço e 20
+por condomínio, em uma hora (um acerto zera a contagem da conta e do condomínio, nunca a do endereço). Também há limite
+na renovação da sessão, na troca de senha e na exclusão de conta (senha errada). Como o limite é por endereço, o
+`TRUST_PROXY` precisa dizer **quantos proxies** ficam na frente da API (um número, nunca `true`); sem isso todos os
+visitantes parecem ter o mesmo IP, ou o IP pode ser forjado.
+
+## Sessões que podem ser derrubadas
+
+O refresh token vale 7 dias e antes não havia como cancelá-lo. A conta ganhou um `tokenVersion`: o refresh token guarda
+esse número e só vale enquanto ele não mudar. **Sair da conta** (`POST /api/auth/logout`) e **trocar a senha** pelo link
+do e-mail aumentam o número e derrubam as sessões de todos os aparelhos. O token de acesso dura 15 minutos e expira
+sozinho. O login de um e-mail que não existe compara a senha com um hash falso, para levar o mesmo tempo da senha errada.
+
+## Senha e entradas
+
+A senha tem de 8 a 72 caracteres (o bcrypt ignora o que passa de 72) e uma lista curta de senhas óbvias é barrada
+(`12345678`, `password`...); o front mostra o motivo, em vez de só "Dados inválidos". Todos os campos de texto têm tamanho
+máximo, o corpo da requisição é limitado a 100 kb e um corpo grande demais ou um JSON malformado dá 413 ou 400, não 500.
+
+## Uploads: o conteúdo manda, não o tipo declarado
+
+O navegador informa o tipo do arquivo (`image/png`), mas qualquer um pode mentir. Depois do upload, o servidor lê os
+primeiros bytes e só aceita JPEG, PNG ou WebP de verdade; qualquer outra coisa é apagada e recusada. Além disso o
+anúncio só aceita imagens que foram enviadas pela própria plataforma (`/uploads/itens/...`): uma imagem hospedada em
+outro site serviria para rastrear quem abre o anúncio.
+
+## Cabeçalhos de segurança e política de conteúdo (CSP)
+
+A API responde com uma CSP restritiva (`default-src 'none'`), `Permissions-Policy`, `Cross-Origin-Opener-Policy` e
+`Cache-Control: no-store` em tudo que está em `/api` (dados pessoais e financeiros não ficam em cache). O nginx do front
+envia a CSP do site: script só do próprio endereço, estilos e fontes só do site e do Google Fonts, e conexões e imagens
+só para a origem da API. Essa origem varia por ambiente, então o nginx lê `API_ORIGIN` e `API_WS_ORIGIN` ao iniciar
+(`nginx.conf.template`). A política foi testada no navegador com o build de produção e os mesmos cabeçalhos, em todas as
+telas, sem nenhuma violação. O endpoint `/metrics` só responde para a rede interna (o Prometheus, no Docker).
+
+## Dependências e a esteira
+
+As dependências que vão para produção estão sem falhas conhecidas (Zod 4, React Router 7 e multer 2 vieram dessa
+revisão). O CI roda `npm audit --omit=dev --audit-level=high` e falha se uma dependência de produção tiver falha alta
+ou crítica; o Dependabot abre PRs semanais. Sobram avisos de nível baixo e moderado só em ferramentas de desenvolvimento
+(ESLint e Jest), que não vão para o servidor. O contêiner do backend roda como o usuário `node`, não como root.
+
+## LGPD: aceite registrado, cópia dos dados e exclusão por anonimização
+
+- **Documentos públicos:** `/termos` (Termos de Uso) e `/privacidade` (Política de Privacidade), escritos a partir do que
+  o sistema realmente coleta e faz (dados, bases legais, compartilhamento com o Asaas, prazos, direitos). Ficam
+  linkados nas telas de acesso, no rodapé da tela inicial e no perfil.
+- **Aceite com prova:** o cadastro do morador exige marcar o aceite, e a declaração da contratação do síndico inclui o
+  aceite. O servidor grava a data e a versão (`aceitouTermosEm`, `versaoTermos`); mudar o texto muda a versão.
+- **Cópia dos dados** (`GET /api/privacidade/meus-dados`): um arquivo JSON com o perfil, anúncios, locações, posts,
+  comentários, mensagens, saques, lançamentos, notificações e aceites da pessoa, sem a senha.
+- **Exclusão** (`POST /api/privacidade/excluir-conta`): **anonimiza** em vez de apagar a linha. Nome, e-mail, CPF, chave
+  PIX e apartamento deixam de existir, os anúncios saem do ar, o que a pessoa escreveu no Mural e as notificações são
+  apagados e as sessões caem. Os registros financeiros, as locações e os documentos de retirada e devolução continuam,
+  sem identificar ninguém: a LGPD permite guardar o que a lei manda (art. 16, I) e esses registros protegem a outra
+  parte de cada transação. A exclusão pede a senha e é barrada enquanto houver locação em andamento, saque em aberto,
+  saldo a sacar ou assinatura de condomínio sob a responsabilidade da pessoa, para ninguém ficar sem destino para o
+  dinheiro. Administradores não se excluem por aqui.
+- **O que falta:** os textos são modelo e precisam de revisão jurídica antes de uso comercial; o contato do titular
+  hoje é o e-mail de suporte.

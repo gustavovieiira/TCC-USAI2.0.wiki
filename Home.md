@@ -62,7 +62,7 @@ configurar `CORS_ORIGINS` e revisar juridicamente os termos). O **frontend cobre
 com uma **identidade visual própria**, "A Fachada": um prédio brasileiro visto à noite, em que cada janela
 acesa é um vizinho com algo para emprestar (paleta petróleo, coral e açafrão; Bricolage Grotesque nos
 títulos; ver [Decisões Técnicas](Decisoes-Tecnicas#identidade-visual-a-fachada)). Listas e extratos têm
-**filtros com contagem**, a tela inicial tem um rodapé de suporte completo e a aplicação roda em **Node 24**. O isolamento lógico entre condomínios (RNF06) foi auditado
+**filtros com contagem**, a tela inicial tem um rodapé de suporte completo e a aplicação roda em **Node 24**. A **segurança** foi reforçada (limites de tentativas, sessões que podem ser derrubadas, política de conteúdo, uploads conferidos) e a **LGPD** entrou no produto: Termos de Uso e Política de Privacidade, aceite registrado, cópia dos dados e exclusão da conta por anonimização (ver [Decisões Técnicas](Decisoes-Tecnicas#segurança-da-informação-o-servidor-não-sobe-inseguro)). O isolamento lógico entre condomínios (RNF06) foi auditado
 ponta a ponta, nenhuma violação encontrada. Ver [Requisitos Funcionais](Requisitos-Funcionais) para
 o detalhamento módulo a módulo.
 

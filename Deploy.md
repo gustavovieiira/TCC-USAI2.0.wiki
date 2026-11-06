@@ -45,6 +45,17 @@ Em redes corporativas com inspeção de HTTPS, o `npm ci` dentro do `docker buil
 `SELF_SIGNED_CERT_IN_CHAIN` (o certificado do proxy não é conhecido pelo contêiner). É um limite do ambiente de
 rede, não do projeto; o CI do GitHub e redes sem esse proxy não são afetados.
 
+## Segurança da imagem e da esteira
+
+- O backend roda como o usuário `node` (não root). A pasta `uploads/` é dele, e o volume persistente montado nela
+  precisa permitir escrita por esse usuário.
+- O front usa o nginx com a política de segurança de conteúdo (`nginx.conf.template`): ao subir o contêiner, o nginx
+  troca `API_ORIGIN` e `API_WS_ORIGIN` no modelo. Na hora de publicar, confira os cabeçalhos com
+  `curl -I https://seu-dominio` (deve haver `Content-Security-Policy`, `X-Frame-Options` e `X-Content-Type-Options`).
+- O CI roda `npm audit` das dependências de produção e o Dependabot abre PRs semanais de atualização.
+- As imagens não puderam ser construídas na rede em que o projeto foi desenvolvido (o proxy do Docker interrompia o
+  `npm ci` com erros de TLS); valide o `docker build` no primeiro deploy.
+
 ## Observabilidade (Prometheus + Grafana)
 
 ```bash
@@ -78,9 +89,12 @@ próprio, atrás de HTTPS.
 
 | Variável | Para quê |
 |---|---|
-| `CORS_ORIGINS` | URL(s) do front (separadas por vírgula). **Sem ela só o front local é aceito** e o front publicado não consegue chamar a API nem o WebSocket |
-| `ASAAS_API_KEY`, `ASAAS_BASE_URL`, `ASAAS_WEBHOOK_TOKEN` | Integração de pagamento; o webhook só pode ser registrado no Asaas depois que a URL pública existir |
-| `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `DATABASE_URL`, `UPLOADS_DIR` | Autenticação, banco e pasta de uploads |
+| `CORS_ORIGINS` | URL(s) do front (separadas por vírgula). **Obrigatória em produção**: sem ela o servidor não sobe (o front publicado não conseguiria chamar a API nem o WebSocket) |
+| `TRUST_PROXY` | **Quantos proxies** (nginx, balanceador) ficam entre a internet e a API, como número (ex.: `1`). Nunca use `true`. Sem isso os limites de tentativas de login e de PIN valem para todo mundo junto, ou o IP pode ser forjado |
+| `API_ORIGIN`, `API_WS_ORIGIN` | Variáveis do **contêiner do front** (nginx): a origem da API (`https://api.seudominio.com.br`) e a do WebSocket (`wss://api.seudominio.com.br`), usadas na política de segurança de conteúdo. Sem elas valem os endereços locais |
+| `ASAAS_API_KEY`, `ASAAS_BASE_URL`, `ASAAS_WEBHOOK_TOKEN` | Integração de pagamento; o webhook só pode ser registrado no Asaas depois que a URL pública existir. Com a chave ligada, o token do webhook é **obrigatório em produção** |
+| `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` | **Obrigatórios em produção**: dois valores diferentes, aleatórios, com 32 caracteres ou mais (sem eles o servidor não sobe). Gere cada um com `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"` |
+| `DATABASE_URL`, `UPLOADS_DIR` | Banco e pasta de uploads |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`, `MAIL_REPLY_TO` | Envio do e-mail de acesso do síndico e do "esqueci minha senha". **Sem `SMTP_HOST` o e-mail não sai**: o conteúdo (com o link) vai só para o log do servidor. Funciona com Gmail (senha de app), Outlook ou o SMTP da instituição; em produção prefira um domínio próprio com SPF, DKIM e DMARC, ou o e-mail cai no spam. `MAIL_REPLY_TO` é opcional (endereço que recebe as respostas) |
 | `APP_URL` | Endereço público do front, usado nos links dos e-mails (ex.: `https://usai.exemplo.com`) |
 | `PLANO_TESTE_ATIVO` | Deixe `false`. Só ligue durante o teste do Asaas em produção (ver abaixo) |
@@ -95,9 +109,14 @@ O mesmo vale pra **logo oficial** (`uploads/marca/`).
 
 **Antes de abrir para o público:**
 
-- O limitador de contratações (8 por hora por IP) é **em memória** e vale para uma instância só. Atrás de
-  proxy ou balanceador é preciso configurar `trust proxy` no Express, senão todos os visitantes aparecem
-  com o mesmo IP.
+- Os limitadores (contratação, login, PIN) são **em memória** e valem para uma instância só. Atrás de proxy ou
+  balanceador defina `TRUST_PROXY` com o número de proxies, senão todos os visitantes aparecem com o mesmo IP.
+- Servir tudo por **HTTPS** (o certificado fica no proxy ou balanceador). A API só envia o cabeçalho HSTS quando a
+  requisição chega por HTTPS, o que depende do `TRUST_PROXY` correto.
+- **Não publicar** a porta do `/metrics` nem a do Prometheus e do Grafana na internet: o `/metrics` só responde para
+  a rede interna, e o Grafana ainda traz o login padrão `admin`/`admin` (troque a senha).
+- Backups do banco e do volume de uploads, e um plano de resposta a incidentes (a Política de Privacidade promete
+  avisar as pessoas e a ANPD se houver um incidente que cause dano).
 - Rodar `npx prisma migrate deploy` (as migrações de assinatura e de períodos criam `assinaturas`,
   `cobrancas_assinatura` e `tokens_acesso`; as seguintes tornam o link de acesso sem prazo e adicionam o
   tipo do link, usado pelo "esqueci minha senha").

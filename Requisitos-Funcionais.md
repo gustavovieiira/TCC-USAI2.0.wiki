@@ -187,6 +187,22 @@ transferido. Estados: `PENDENTE → APROVADO | REJEITADO`, e `APROVADO → PAGO`
 | Escopado por condomínio; só os dois participantes têm acesso | `conversas.service.ts#buscarEVerificarOuFalhar` |
 | Notificação chega mesmo numa conversa recém-criada: todo socket entra numa sala pessoal (`usuario:<id>`) ao conectar, e o envio transmite pra essa sala além da sala da conversa, sem isso, quem recebe a primeira mensagem de um chat novo só via o aviso depois de recarregar a página | `realtime/socket.ts`, `conversas.service.ts#buscarOutroParticipanteId` |
 
+## Segurança da conta e LGPD
+
+| RF | Descrição | Código |
+|---|---|---|
+| Extra | Sair da conta derruba as sessões abertas; trocar a senha pelo link do e-mail também | `POST /api/auth/logout`, `AuthService#encerrarSessoes`, `users.tokenVersion` |
+| Extra | Limite de tentativas que erram: login (8 por conta e 40 por endereço em 15 min), cadastro/PIN (10 por endereço e 20 por condomínio em 1 h), renovação de sessão e troca de senha | `common/rateLimit.ts#limitarFalhas`, `auth.limites.ts` |
+| Extra | Senha de 8 a 72 caracteres, sem as senhas mais óbvias; o front mostra o motivo da recusa | `common/senha.ts`, `lib/apiClient.ts#extractErrorMessage` |
+| Extra | O servidor não sobe em produção sem segredos do JWT, `CORS_ORIGINS` e (com o Asaas) `ASAAS_WEBHOOK_TOKEN` | `common/config.ts` |
+| Extra | Upload só aceita JPEG, PNG ou WebP de verdade (confere os primeiros bytes); o anúncio só aceita imagens da própria plataforma | `common/imagem.ts`, `itens.schemas.ts` |
+| Extra | Termos de Uso e Política de Privacidade públicos, linkados nas telas de acesso, no rodapé e no perfil | `TermosPage.tsx`, `PrivacidadePage.tsx`, `features/privacidade/` |
+| Extra | Aceite dos termos obrigatório no cadastro e na contratação, gravado com data e versão | `aceitouTermosEm`, `versaoTermos`, `common/termos.ts` |
+| Extra | Cópia dos próprios dados em arquivo JSON, sem a senha (LGPD, art. 18) | `GET /api/privacidade/meus-dados`, `privacidade.service.ts#exportarDados` |
+| Extra | Exclusão da própria conta por anonimização, com senha e confirmação; barrada com locação em andamento, saque em aberto, saldo a sacar ou assinatura sob responsabilidade; os registros financeiros e os documentos continuam, sem identificar a pessoa | `POST /api/privacidade/excluir-conta`, `privacidade.service.ts#excluirConta`, `SeusDados.tsx` |
+
+Detalhes e justificativas em [Decisões Técnicas](Decisoes-Tecnicas#segurança-da-informação-o-servidor-não-sobe-inseguro).
+
 ## Planos e contratação pelo síndico (SaaS)
 
 O condomínio contrata a USAI por **plano** (pelo número de contas de morador) e por **período**
@@ -268,7 +284,7 @@ O valor de cada período é meses × mensalidade, menos o desconto, arredondado 
 | Conversas | Um só lugar para os chats das locações e os abertos pelo Mural (`ConversarButton` ou busca por nome): prévia, contador de não lidas, legenda do tipo, chat em tempo real via WebSocket; a conversa de locação mostra o item e leva pra Locações | `MinhasConversasPage.tsx`, `ConversaPage.tsx`, `features/conversas/` |
 | Painel do síndico | Cartão do plano; **prédio de moradores** (uma janela acesa por morador); convite para moradores (link, PIN e mensagem prontos, com **compartilhamento por WhatsApp**), PIN editável; moradores com busca e filtro (todos ou em locação); locações ativas com filtro por situação (aguardando pagamento, pagas a retirar, em andamento) | `SindicoPage.tsx`, `features/sindico/PredioMoradores.tsx`, `features/sindico/sindico.filtros.ts` |
 | Painel do Admin USAI | **Cabeçalho com as pendências** (saques aguardando decisão e PIX a transferir, com selo na aba Financeiro), busca de saques e de condomínios, filtros do histórico (todos, pagos, rejeitados) e dos condomínios (todos, ativos, inativos), e confirmação em janela ao desativar um condomínio. Abas Financeiro (resumo e taxas; saques em três blocos com recibo), **Extratos** (qualquer usuário e conta da USAI), **Documentos**, **Termos**, **Identidade** (logo oficial), Condomínios (cadastrar/ativar) e Síndicos (criar conta) | `AdminPage.tsx`, `features/admin/`, `features/admin/admin.filtros.ts` |
-| Perfil | Dados da conta (nome, e-mail, apartamento, papel), edição do próprio nome/apartamento/CPF, e um dashboard de indicadores por papel, saldo/itens/locações pro morador, moradores/locações ativas pro síndico, condomínios/saques pendentes pro admin. Acessado pelo chip no header; "Sair" mora aqui, não solto no header | `PerfilPage.tsx`, `AuthService.atualizarPerfil` |
+| Perfil | Dados da conta (nome, e-mail, apartamento, papel), edição do próprio nome/apartamento/CPF, e um dashboard de indicadores por papel, saldo/itens/locações pro morador, moradores/locações ativas pro síndico, condomínios/saques pendentes pro admin. Acessado pelo chip no header; "Sair" mora aqui, não solto no header (e derruba as sessões no servidor). Card **Seus dados e privacidade**: baixar os dados e excluir a conta | `PerfilPage.tsx`, `AuthService.atualizarPerfil` |
 
 Navegação (`components/layout/AppShell.tsx`) é **baseada no papel do usuário**: cada um vê só as
 telas do próprio papel (`RoleRoute` redireciona se não bate), mais `/perfil`, comum a todos. O
@@ -276,7 +292,7 @@ telas do próprio papel (`RoleRoute` redireciona se não bate), mais `/perfil`, 
 resolve pra onde vai o login, o clique no logo "USAI" e o fallback do `RoleRoute` (Admin USAI, que
 ainda não acessa o Mural, cai no próprio painel). Layout até 1536 px de largura, com listas de altura limitada e rolagem própria (`ListaRolavel`) e filtros com contagem (`FiltroChips`). Layout responsivo: nav superior no desktop, barra
 de navegação inferior fixa no mobile. Identidade visual própria ("A Fachada"), ver
-[Decisões Técnicas](Decisoes-Tecnicas#identidade-visual-a-fachada). 379 testes (Vitest + Testing Library); o backend tem 627 testes (Jest + Supertest) e o
+[Decisões Técnicas](Decisoes-Tecnicas#identidade-visual-a-fachada). 408 testes (Vitest + Testing Library); o backend tem 707 testes (Jest + Supertest) e o
 SonarCloud mantém o quality gate verde com cobertura de código novo acima de 90% (meta do playbook:
 25%).
 
