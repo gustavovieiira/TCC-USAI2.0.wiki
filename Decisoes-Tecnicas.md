@@ -655,3 +655,17 @@ porta 443 funcionava normalmente como controle). Em vez de abrir um chamado de d
 não é bloqueada, enviando como `nao-responda@usainet.com.br` com respostas para o e-mail de suporte. Mandar como `@gmail.com` por um serviço
 de terceiros tende a cair no spam, então o domínio da USAI foi verificado no Resend com SPF, DKIM e DMARC (registros no DNS da DigitalOcean).
 O código não mudou: só as variáveis `SMTP_*` do `.env`.
+
+## Financeiro da plataforma: as vendas separadas das locações, e o "saiu" é a taxa do Asaas mais as despesas lançadas à mão
+
+O Admin precisava acompanhar o dinheiro **da própria plataforma** (as mensalidades que os síndicos pagam), e não o das locações entre moradores,
+que já tem a aba Financeiro e o livro-razão. Por isso a aba **Plataforma** é separada e só olha `cobrancas_assinatura`. Decisões: (1) o "saiu" é a
+**taxa do Asaas de cada mensalidade** (lida do Asaas ao confirmar o pagamento, com o mesmo helper dos aluguéis) mais as **despesas que o Admin lança
+à mão** (servidor, domínio, e-mail...), escolha do autor entre contar só a taxa ou também as despesas; assim o resultado do mês é "entrou menos taxas
+menos despesas"; (2) o mês é o de **Brasília**: o intervalo vai da meia-noite do dia 1 até a meia-noite do dia 1 seguinte em `-03:00`, e a despesa é
+guardada ao meio-dia do dia informado, para cair no dia certo em qualquer fuso; (3) cada mensalidade paga vira um **recibo** com o mesmo número do
+e-mail enviado ao síndico (`USAI-` mais 8 caracteres do id da cobrança), então o Admin e o síndico falam do mesmo documento; (4) a vigência paga
+(`ativaAteApos`) é gravada na própria cobrança, porque a data de vencimento da assinatura muda a cada renovação e não dá para reconstruí-la depois;
+(5) mensalidades anteriores à gravação da taxa ficam sem ela e **a tela avisa quantas são**, em vez de inventar um valor; (6) as assinaturas são
+ordenadas do vencimento mais próximo ao mais distante e os filtros (7, 15 e 30 dias, vencidas, aguardando pagamento) são calculados no navegador, a
+partir dos dias restantes que o servidor devolve, para o Admin trocar de filtro sem esperar uma nova consulta.

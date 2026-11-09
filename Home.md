@@ -22,7 +22,8 @@ ambiente privado por condomínio.
 - **Síndico**: contrata o plano do condomínio (pagando por PIX), recebe o acesso por e-mail, convida os
   moradores com o link e o PIN, acompanha as locações ativas e, se o condomínio combinar uma comissão com a USAI, recebe uma porcentagem de cada aluguel.
 - **Admin USAI**: controla o financeiro global da plataforma, aprova/rejeita saques, gerencia os
-  condomínios cadastrados.
+  condomínios cadastrados, define a comissão de cada condomínio e acompanha as **vendas da plataforma** (assinaturas dos
+  condomínios e o que entrou e saiu no mês, com recibos e despesas).
 
 ## Stack
 
