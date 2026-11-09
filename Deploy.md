@@ -68,24 +68,61 @@ docker compose up -d prometheus grafana
   dashboard "USAI Backend, Visão Geral" já vêm provisionados automaticamente (arquivos em
   `infra/grafana/`), sem precisar configurar nada na UI.
 
+> **Em produção** o Grafana fica em `https://monitor.usainet.com.br`, com login próprio (usuário `admin` e uma
+> senha aleatória guardada no `.env` do servidor); o Prometheus não tem porta publicada. Ver [Produção](#produção-no-ar-em-httpsusainetcombr).
+
 > **Atenção:** o alvo `backend:3000` do Prometheus só existe quando o backend também roda como
 > container Docker (`docker compose up -d` incluindo o serviço `backend`). Se você estiver rodando o
 > backend localmente via `npm run dev` (fluxo descrito acima), o Prometheus não vai conseguir raspar
 > as métricas, é uma lacuna conhecida, ainda sem solução definitiva (ver `docs/progresso.md`).
 
-## Pendente: ambiente produtivo em nuvem
+## Produção: no ar em https://usainet.com.br
 
-O playbook do Portfólio exige a aplicação hospedada em um provedor de nuvem real com controle sobre a
-infraestrutura (AWS, GCP, Azure, Hostinger, servidor institucional), **Vercel, Netlify e Render estão
-proibidos**, mesmo com backend próprio. Esse deploy ainda não foi feito; é um dos itens pendentes antes
-do prazo de 30/11/2026.
+A USAI roda num servidor da **DigitalOcean** (Ubuntu 22.04, 1 vCPU, 2 GB de RAM, 50 GB de disco), com o domínio
+`usainet.com.br` (registrado no Registro.br, DNS na própria DigitalOcean). Tudo sobe com Docker Compose, a partir de
+`infra/producao/` no repositório (o passo a passo de operação está no `README.md` dessa pasta).
 
-Plano (a confirmar): build das imagens Docker já existentes
-(`apps/backend/Dockerfile`, `apps/frontend/Dockerfile`) publicadas via o pipeline de CI/CD
-(`.github/workflows/ci.yml`), rodando num VPS/instância de nuvem com MySQL gerenciado ou em container
-próprio, atrás de HTTPS.
+```
+internet ── 80/443 ──> Caddy (HTTPS automático)
+                         ├── /api, /uploads, /socket.io ──> backend (Node) ──> MySQL
+                         ├── resto ────────────────────────> frontend (nginx com CSP)
+                         └── monitor.usainet.com.br ───────> Grafana ──> Prometheus ──> backend /metrics
+```
 
-**Variáveis de ambiente do dia do deploy:**
+- **Um só endereço para tudo.** O Caddy separa por caminho, então o front e a API ficam na mesma origem (sem CORS entre
+  domínios) e o certificado (Let's Encrypt) é emitido e renovado sozinho. `http://` redireciona para `https://` e o
+  `www` redireciona para o domínio principal.
+- **Só o Caddy abre portas** (80 e 443). MySQL, backend, Prometheus e o `/metrics` ficam na rede interna do Docker. O
+  firewall (`ufw`) libera apenas 22, 80 e 443, e o SSH só aceita **chave** (login por senha desligado).
+- **Migrações automáticas:** o serviço `migrar` roda `prisma migrate deploy` antes de o backend subir.
+- **Memória:** cada serviço tem limite (o MySQL com buffer de 192 MB e sem o `performance_schema`), para caber nos 2 GB.
+- **Segredos** (JWT, senhas do banco e do Grafana, token do webhook) foram gerados no servidor, em
+  `/opt/usai/infra/producao/.env` (permissão 600, fora do Git). O modelo é `infra/producao/.env.example`.
+- **Backup diário** (03:30) do banco e das fotos enviadas, com 7 dias de histórico, em `/opt/usai/backups`
+  (`infra/producao/backup.sh`).
+
+### Entrega automática (CD)
+
+`.github/workflows/deploy.yml`: depois que o CI passa na `main`, o GitHub Actions monta as imagens do backend e do front,
+publica no GitHub Container Registry (`ghcr.io/gustavovieiira/usai-*`, com a tag do commit e `latest`), envia a
+configuração por SSH e roda `docker compose up -d --wait`. O acesso usa o usuário `deploy` e uma chave só do CI, com a
+impressão digital do servidor fixada (se o endereço apontar para outra máquina, a conexão falha). Dois deploys nunca
+rodam ao mesmo tempo. Para voltar uma versão, troque `USAI_TAG` no `.env` pelo commit anterior e rode
+`docker compose up -d`. Os segredos do repositório são `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY` e
+`DEPLOY_KNOWN_HOSTS`.
+
+### O que já foi validado no ar
+
+Certificados válidos, cabeçalhos de segurança (CSP, HSTS, `X-Frame-Options`), `/metrics` sem acesso pela internet, a API
+respondendo 401 sem token, o Prometheus coletando o backend, o Grafana no ar e o backup rodando. O build das imagens,
+que não foi possível na rede de desenvolvimento, passou a ser feito pelo GitHub Actions.
+
+### Ainda falta
+
+- **Asaas em produção:** chave de produção, webhook em `https://usainet.com.br/api/webhooks/asaas`, o teste do plano de
+  R$ 5,00 (ver abaixo) e o SMTP. Hoje o servidor usa as variáveis do Asaas e do e-mail vazias.
+
+### Variáveis de ambiente (referência)
 
 | Variável | Para quê |
 |---|---|
@@ -99,24 +136,23 @@ próprio, atrás de HTTPS.
 | `APP_URL` | Endereço público do front, usado nos links dos e-mails (ex.: `https://usai.exemplo.com`) |
 | `PLANO_TESTE_ATIVO` | Deixe `false`. Só ligue durante o teste do Asaas em produção (ver abaixo) |
 
-Depois do deploy: revisar os **termos de responsabilidade** (aba Termos do Admin) e enviar a **logo
-oficial** (aba Identidade), enquanto isso valem os textos modelo e a marca padrão.
+Depois do deploy: enviar a **logo oficial** (aba Identidade do Admin); enquanto isso vale a marca padrão.
 
 **Atenção pro dia do deploy:** o upload de fotos de item (`POST /api/itens/upload-imagem`) grava em
 disco local (`apps/backend/uploads/`, configurável via env `UPLOADS_DIR`), precisa de um **volume
 persistente** montado nesse caminho, senão as fotos somem a cada novo deploy/restart do container.
 O mesmo vale pras **fotos do Mural** (`uploads/mural/`) e pra **logo oficial** (`uploads/marca/`).
 
-**Antes de abrir para o público:**
+**Cuidados de produção:**
 
 - Os limitadores (contratação, login, PIN) são **em memória** e valem para uma instância só. Atrás de proxy ou
   balanceador defina `TRUST_PROXY` com o número de proxies, senão todos os visitantes aparecem com o mesmo IP.
 - Servir tudo por **HTTPS** (o certificado fica no proxy ou balanceador). A API só envia o cabeçalho HSTS quando a
   requisição chega por HTTPS, o que depende do `TRUST_PROXY` correto.
-- **Não publicar** a porta do `/metrics` nem a do Prometheus e do Grafana na internet: o `/metrics` só responde para
-  a rede interna, e o Grafana ainda traz o login padrão `admin`/`admin` (troque a senha).
-- Backups do banco e do volume de uploads, e um plano de resposta a incidentes (a Política de Privacidade promete
-  avisar as pessoas e a ANPD se houver um incidente que cause dano).
+- **Não publicar** a porta do `/metrics` nem a do Prometheus na internet: o `/metrics` só responde para a rede
+  interna. O Grafana é exposto só atrás do Caddy, com senha própria (nunca o `admin`/`admin` padrão).
+- Backups do banco e do volume de uploads (feitos todo dia em produção) e um plano de resposta a incidentes (a Política
+  de Privacidade promete avisar as pessoas e a ANPD se houver um incidente que cause dano).
 - Rodar `npx prisma migrate deploy` (as migrações de assinatura e de períodos criam `assinaturas`,
   `cobrancas_assinatura` e `tokens_acesso`; as seguintes tornam o link de acesso sem prazo e adicionam o
   tipo do link, usado pelo "esqueci minha senha").
