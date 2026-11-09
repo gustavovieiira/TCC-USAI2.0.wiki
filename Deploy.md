@@ -117,10 +117,21 @@ Certificados válidos, cabeçalhos de segurança (CSP, HSTS, `X-Frame-Options`),
 respondendo 401 sem token, o Prometheus coletando o backend, o Grafana no ar e o backup rodando. O build das imagens,
 que não foi possível na rede de desenvolvimento, passou a ser feito pelo GitHub Actions.
 
+### Asaas e e-mail em produção
+
+- **Asaas de produção ligado**: `ASAAS_BASE_URL=https://api.asaas.com/v3`, chave no `.env` do servidor, webhook registrado em
+  `https://usainet.com.br/api/webhooks/asaas` (token compartilhado, eventos `PAYMENT_CONFIRMED` e `PAYMENT_RECEIVED`). Um PIX real de R$ 5,00
+  foi pago e confirmado ponta a ponta.
+- **E-mail pelo Resend** (`smtp.resend.com`, porta **2587**), remetente `USAI <nao-responda@usainet.com.br>`: a DigitalOcean bloqueia as portas
+  25, 465 e 587 de saída. O domínio foi verificado no Resend com DKIM (`resend._domainkey`), dois CNAME de retorno (`rsend` e `send`) e DMARC
+  (`_dmarc`), todos no DNS da DigitalOcean.
+- **Conta de Admin de produção** criada por um script que pede a senha no terminal do servidor (o seed não cria Admin).
+- **Plano de teste de R$ 5,00 ligado** (`PLANO_TESTE_ATIVO=true`) durante os testes com PIX real: **desligar depois**.
+
 ### Ainda falta
 
-- **Asaas em produção:** chave de produção, webhook em `https://usainet.com.br/api/webhooks/asaas`, o teste do plano de
-  R$ 5,00 (ver abaixo) e o SMTP. Hoje o servidor usa as variáveis do Asaas e do e-mail vazias.
+- Desligar o plano de teste, revogar a senha de app do Gmail usada nos testes (já não está no servidor) e, antes da banca, decidir se os
+  dados de teste (condomínios, síndico e morador de teste) ficam ou saem do banco.
 
 ### Variáveis de ambiente (referência)
 

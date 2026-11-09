@@ -38,7 +38,7 @@ Em vez de inventar um esquema de autenticação novo pro socket, o handshake usa
 do REST (`verifyAccessToken`, extraído de `authGuard.ts` pra ser reaproveitado fora do ciclo HTTP),
 um único mecanismo de autenticação para toda a API.
 
-## Pagamentos (Asaas): implementados por último, com repasse manual e taxa de 10%
+## Pagamentos (Asaas): implementados por último, com repasse manual e a taxa do Asaas descontada do dono
 
 A integração com o Asaas, e a transição `APROVADA → PAGA` da locação, foi deliberadamente deixada
 pro fim do desenvolvimento: é a peça mais arriscada (webhook, estado financeiro) e fazia mais sentido
@@ -50,13 +50,14 @@ valor fica na conta da plataforma; o dono pede saque e o Admin aprova e paga for
 saque que já existia, sem mudança. Descartamos o split/subconta automática do Asaas porque exigiria
 que cada morador passasse por cadastro (KYC) no Asaas, e nada disso existe no modelo de dados.
 
-**Taxa de 10%, gravada e registrada.** O locatário paga o valor cheio da locação; o dono vê 90%
-(`TAXA_PLATAFORMA` e `calcularRepasse` em `locacoes.service.ts`). A primeira versão recalculava
-`valorTotal × 0,9` na hora; ao montar o extrato ficou claro que isso faria o histórico mudar
-retroativamente se a taxa mudasse. Hoje taxa e líquido são **gravados na locação** quando o pagamento
-confirma e, depois, passaram a ser registrados no livro-razão (ver [Taxa do condomínio no livro-razão](#a-taxa-do-condomínio-vai-pros-síndicos-registrada-num-livro-razão)).
-O líquido é arredondado a centavos e a taxa é a diferença, então taxa + líquido sempre fecham com o
-valor pago, a mesma lógica de uma nota fiscal: o valor do momento da venda não muda.
+**Taxa do Asaas descontada do dono, comissão opcional por condomínio, tudo gravado.** O locatário paga o valor cheio da
+locação; o dono recebe o valor pago menos a taxa que o Asaas cobrou pelo PIX e, se o condomínio negociou uma comissão, menos essa
+comissão (`calcularRepasse` em `locacoes.service.ts`). A primeira versão tinha uma taxa fixa de 10% (`valorTotal × 0,9`) e foi
+retirada (ver [Sem taxa fixa](#sem-taxa-fixa-a-taxa-do-asaas-sai-do-dono-e-a-comissão-é-por-condomínio)). Ao montar o extrato ficou claro
+que recalcular na hora faria o histórico mudar retroativamente; por isso a taxa do Asaas, a comissão e o líquido são **gravados na
+locação** quando o pagamento confirma e registrados no livro-razão (ver [livro-razão](#a-taxa-do-condomínio-vai-pros-síndicos-registrada-num-livro-razão)).
+Tudo é arredondado a centavos e `taxa do Asaas + comissão + líquido` fecha sempre com o valor pago, a mesma lógica de uma nota fiscal:
+o valor do momento da venda não muda.
 
 ## Backend antes do frontend (a partir do M4)
 
@@ -195,7 +196,7 @@ ignora cliques nos controles internos (botão, campo, formulário) e existe tamb
 
 ## A taxa do condomínio vai pros síndicos, registrada num livro-razão
 
-Quando a taxa de 10% passou a ir para o síndico do condomínio, "o que cada conta recebeu" deixou de
+Quando a comissão passou a ir para o síndico do condomínio, "o que cada conta recebeu" deixou de
 caber em colunas da locação. O `Lancamento` é um **livro-razão**: cada entrada numa conta é um
 registro que não se edita, com a origem (locação), a base de cálculo, o percentual e, nas comissões,
 em quantos síndicos foi dividida, pra responder "de onde veio, que taxa foi, quem recebeu" sem
@@ -350,12 +351,12 @@ Dois argumentos sustentam o preço, e vale conhecer os limites de cada um:
 
 - **A taxa do Asaas é pequena perto da mensalidade.** Segundo um artigo do próprio Asaas, cobrar por PIX tem
   tarifa só quando o cliente paga: R$ 0,99 por cobrança nos três primeiros meses e R$ 1,99 depois. Isso é cerca
-  de 1,3% do plano mais barato (R$ 149) e menos de 0,3% do mais caro. **Confirmar a tabela vigente** antes de
-  usar esses números em qualquer cálculo.
-- **A comissão de 10% pode pagar o plano.** O condomínio recebe 10% de cada locação; o plano de R$ 149 se paga
-  sozinho com cerca de R$ 1.490 por mês em aluguéis entre os moradores. Quanto mais caro o plano, mais volume é
-  preciso, então esse argumento é mais forte nos planos menores. Os 10% valem só para locações pagas pela
-  plataforma, não para serviços combinados fora dela.
+  de 1,3% do plano mais barato (R$ 149) e menos de 0,3% do mais caro. **Confirmado na prática** em produção: um PIX de R$ 5,00
+  deixou R$ 3,01 na conta (R$ 1,99 de tarifa). A tabela pode mudar, então a taxa é lida do Asaas em cada pagamento, não fixada no código.
+- **Uma comissão combinada pode ajudar a pagar o plano.** Se o condomínio negociar, por exemplo, 10% de cada locação, o plano de
+  R$ 149 se paga sozinho com cerca de R$ 1.490 por mês em aluguéis entre os moradores. Quanto mais caro o plano, mais volume é
+  preciso, então esse argumento é mais forte nos planos menores. A comissão é opcional (o padrão é 0%) e vale só para locações
+  pagas pela plataforma, não para serviços combinados fora dela.
 
 Não há comparação com preços de outros sistemas de condomínio nesta Wiki porque nenhuma foi levantada com
 fonte; se a banca perguntar, esse é o ponto a pesquisar.
@@ -485,7 +486,8 @@ para o log com o código do erro.
 
 ## A tela inicial só promete o que o sistema faz
 
-A pedido do autor, a tela pública passou a explicar a plataforma, a segurança e os 10% do condomínio. A regra
+A pedido do autor, a tela pública passou a explicar a plataforma, a segurança e a possibilidade de o condomínio ganhar uma comissão combinada (no
+condicional: "pode ganhar", nunca "ganha"). A regra
 foi **afirmar só o que existe**: sem depoimentos nem números de usuários (seriam inventados) e sem promessa de
 validade jurídica do termo. Serviços como eletricista e maquiadora aparecem como o que são: uma **vitrine** no
 catálogo, combinada pelo chat privado, sem pedido nem pagamento pela plataforma (ver
@@ -625,3 +627,31 @@ leva só os endereços, guardados na coluna JSON `pedidos.imagens` (migration `2
 não deixar arquivo esquecido no disco, excluir um post apaga as fotos dele, e a exclusão de conta (LGPD) apaga as fotos
 dos posts e dos anúncios da pessoa. Essa limpeza (`removerArquivosDeUpload`) resolve o caminho e só apaga dentro da pasta
 de uploads, então um endereço adulterado como `../../` não consegue apagar nada fora dela.
+
+## Sem taxa fixa: a taxa do Asaas sai do dono e a comissão é por condomínio
+
+A regra "10% de cada locação vai para o condomínio" foi retirada. O autor prefere **negociar o percentual com o síndico de cada
+condomínio**, então ele deixou de ser uma constante e virou um dado do condomínio (`percentualComissao`, de 0 a 100, padrão 0),
+alterável **só pelo Admin**. Todo condomínio **começa com 0%**, seja cadastrado pelo Admin ou criado pela contratação do síndico, e o percentual é negociado depois; até lá, o que prevalece é a taxa do Asaas. Decisões: (1) o dono recebe o valor pago menos as taxas do Asaas, como o autor pediu ("100 menos as taxas do
+Asaas"); (2) a taxa do Asaas **não é um valor fixo no código**: o backend consulta a cobrança ao confirmar o pagamento e usa
+`value - netValue`, que é o que o Asaas realmente cobrou; se a consulta falhar, o aluguel confirma mesmo assim (um PIX pago não pode ficar
+sem efeito) com taxa 0 e um aviso no log; (3) a comissão é calculada sobre o **valor pago** e sai da parte do dono; (4) ela é limitada ao que
+sobra depois da taxa do Asaas, então o líquido nunca fica negativo (um aluguel de R$ 5 com comissão de 100% deixa R$ 3,01 para o síndico e
+0 para o dono, em vez de um saldo negativo); (5) só vale para aluguéis pagos dali em diante, e cada locação guarda `taxaAsaas`,
+`taxaPlataforma` e `valorLiquido`, então o histórico não muda; (6) os textos da tela inicial, dos planos e dos Termos deixaram de prometer
+10% e passaram ao condicional, e a versão dos Termos virou `2026-11-09.2`. Um ponto de atenção para a regra do aluguel mínimo de R$ 5: a
+taxa de R$ 1,99 pesa 40% num aluguel desse valor, e o dono recebe R$ 3,01.
+
+## Produção: Asaas ligado e e-mail pelo Resend, porque a DigitalOcean bloqueia SMTP
+
+O Asaas de produção foi ligado com a chave guardada só no `.env` do servidor (digitada num terminal, nunca em chat nem em arquivo), o
+webhook foi registrado por API (URL `https://usainet.com.br/api/webhooks/asaas`, token compartilhado, eventos `PAYMENT_CONFIRMED` e
+`PAYMENT_RECEIVED`) e um webhook antigo, de uma versão anterior do sistema, foi apagado da conta para o Asaas não ficar entregando avisos
+a uma rota que não existe mais. O teste com um PIX real de R$ 5,00 passou ponta a ponta (cobrança paga, condomínio ativado, e-mail do
+síndico entregue).
+
+O e-mail precisou mudar: a DigitalOcean **bloqueia as portas 25, 465 e 587** de saída em droplets (o teste de conexão com o Gmail travava, e a
+porta 443 funcionava normalmente como controle). Em vez de abrir um chamado de desbloqueio, o envio passou ao **Resend** na porta 2587, que
+não é bloqueada, enviando como `nao-responda@usainet.com.br` com respostas para o e-mail de suporte. Mandar como `@gmail.com` por um serviço
+de terceiros tende a cair no spam, então o domínio da USAI foi verificado no Resend com SPF, DKIM e DMARC (registros no DNS da DigitalOcean).
+O código não mudou: só as variáveis `SMTP_*` do `.env`.

@@ -20,7 +20,7 @@ ambiente privado por condomínio.
 
 - **Morador**: anuncia, solicita e aluga itens dentro do próprio condomínio.
 - **Síndico**: contrata o plano do condomínio (pagando por PIX), recebe o acesso por e-mail, convida os
-  moradores com o link e o PIN, acompanha as locações ativas e recebe a comissão de 10% de cada aluguel.
+  moradores com o link e o PIN, acompanha as locações ativas e, se o condomínio combinar uma comissão com a USAI, recebe uma porcentagem de cada aluguel.
 - **Admin USAI**: controla o financeiro global da plataforma, aprova/rejeita saques, gerencia os
   condomínios cadastrados.
 
@@ -33,9 +33,9 @@ ambiente privado por condomínio.
 | Banco de dados | MySQL + Prisma ORM |
 | Autenticação | JWT (access + refresh) + bcrypt |
 | Tempo real | Socket.IO (chat, notificações e avisos de pagamento) |
-| E-mail | Nodemailer (SMTP configurável), acesso do síndico após o pagamento |
-| Pagamentos | Asaas (PIX, sandbox), ver [Requisitos Funcionais](Requisitos-Funcionais#pagamentos-m3-asaas) |
-| Infraestrutura | Docker + Docker Compose |
+| E-mail | Nodemailer por SMTP; em produção, Resend (domínio `usainet.com.br` com SPF, DKIM e DMARC), acesso do síndico após o pagamento |
+| Pagamentos | Asaas (PIX; sandbox no desenvolvimento, produção no ar), ver [Requisitos Funcionais](Requisitos-Funcionais#pagamentos-m3-asaas) |
+| Infraestrutura | Docker + Docker Compose; produção na DigitalOcean com Caddy (HTTPS automático) |
 | CI/CD | GitHub Actions |
 | Observabilidade | Prometheus + Grafana |
 | Testes | Jest + Supertest (backend) · Vitest + Testing Library (frontend) |
@@ -52,13 +52,12 @@ ambiente privado por condomínio.
 
 Em desenvolvimento. O backend cobre o RFC e o que veio do uso real: autenticação, catálogo de itens
 (com identificação do bem), locações (da solicitação até o **pagamento via Asaas/PIX** e,
-agora, até a **retirada e a devolução do item com termo de responsabilidade e aceite**), a **taxa de
-10% repassada ao síndico** do condomínio, registrada num **livro-razão** com extrato detalhado (e o
+agora, até a **retirada e a devolução do item com termo de responsabilidade e aceite**), o **valor do
+aluguel indo para o dono, menos a taxa do PIX do Asaas**, com uma **comissão opcional por condomínio** (definida só pelo Admin, padrão 0%) repassada ao síndico, registrada num **livro-razão** com extrato detalhado (e o
 Admin vê o extrato de qualquer usuário), **chat único em Conversas**, **saques em duas etapas** com
 recibo, **notificações persistidas**, documentos numerados com histórico, retificações e
 **verificação de integridade**, **logo oficial** configurável pelo Admin, painel do síndico, painel do
-Admin USAI e o Mural. O que falta é o deploy em nuvem (e, nele, registrar o webhook do Asaas e
-configurar `CORS_ORIGINS`). O **frontend cobre o mesmo conjunto**,
+Admin USAI e o Mural. A aplicação está **no ar em https://usainet.com.br** (DigitalOcean, Docker Compose, entrega automática pelo GitHub Actions), com o Asaas de produção e o e-mail pelo Resend; ver [Deploy](Deploy). O **frontend cobre o mesmo conjunto**,
 com uma **identidade visual própria**, "A Fachada": um prédio brasileiro visto à noite, em que cada janela
 acesa é um vizinho com algo para emprestar (paleta petróleo, coral e açafrão; Bricolage Grotesque nos
 títulos; ver [Decisões Técnicas](Decisoes-Tecnicas#identidade-visual-a-fachada)). Listas e extratos têm
@@ -73,7 +72,7 @@ prazo, até criar a senha) com o **recibo do pagamento**, e no painel pega o lin
 Quem esquecer a senha recupera a conta por um link de 1 hora enviado por e-mail. O suporte é pelo WhatsApp e
 pelo e-mail da USAI, na tela inicial, no login e dentro da plataforma. Mensalidade vencida suspende o acesso dos
 moradores (o síndico continua entrando para pagar). A **tela inicial pública** explica a plataforma, a
-segurança das negociações, a responsabilidade pelo material alugado e os 10% que ficam com o condomínio.
+segurança das negociações, a responsabilidade pelo material alugado e a possibilidade de o condomínio ganhar uma comissão combinada com a USAI.
 Os valores são fictícios; ver [Decisões Técnicas](Decisoes-Tecnicas#preços-posicionamento-premium-e-o-plano-que-se-paga)
 e [Requisitos Funcionais](Requisitos-Funcionais#planos-e-contratação-pelo-síndico-saas).
 

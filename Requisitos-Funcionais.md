@@ -57,7 +57,7 @@ o termo de **devolução** (ver [Retirada e devolução](#retirada-e-devolução
 | Quando o Asaas confirma o PIX (eventos `PAYMENT_CONFIRMED` ou `PAYMENT_RECEIVED`), a locação vai pra `PAGA` e o `Pagamento` fica `PAGO` | `pagamentos.service.ts#confirmarPagamento`, `POST /api/webhooks/asaas` |
 | No mesmo instante, toda outra locação `PENDENTE`/`APROVADA` do mesmo item com período sobreposto é **cancelada automaticamente**: quem pagou primeiro leva o item | mesmo local, dentro da mesma transação |
 | Webhook protegido por token (`ASAAS_WEBHOOK_TOKEN`, header `asaas-access-token`) e idempotente: a mesma notificação entregue duas vezes não altera nada na segunda | `pagamentos.controller.ts#asaasWebhookController` |
-| **Taxa de 10%**: o locatário paga o valor cheio, o dono vê 90% como saldo sacável e os 10% vão para a conta do(s) **síndico(s) do condomínio** (ver [Taxa do condomínio e livro-razão](#taxa-do-condomínio-e-livro-razão)). Taxa e valor líquido também ficam **gravados na locação** no instante em que o pagamento confirma (`taxaPlataforma`/`valorLiquido`), então o histórico não muda se a taxa mudar um dia | `TAXA_PLATAFORMA` e `calcularRepasse` em `locacoes.service.ts`, `pagamentos.service.ts#confirmarPagamento` |
+| **Sem taxa fixa da plataforma**: o locatário paga o valor cheio e o dono recebe o valor pago **menos a taxa do Asaas** (R$ 100,00 pagos deixam R$ 98,01 para o dono; um PIX de R$ 5,00 deixa R$ 3,01). A taxa não é um número no código: ao confirmar o pagamento o backend consulta a cobrança no Asaas e usa `value - netValue`. Se o Asaas não responder, o aluguel confirma mesmo assim, com taxa 0 e um aviso no log. **Comissão do condomínio opcional**: o Admin define um percentual por condomínio (0 a 100). **Todo condomínio nasce com 0%**, inclusive os criados pela contratação do síndico, e o percentual só muda depois, quando o Admin o negocia com o síndico: **a taxa do Asaas sempre é descontada, a comissão só existe depois de combinada**. Quando maior que 0, vale sobre o valor pago, sai da parte do dono e vai para o(s) síndico(s) (ver [Taxa do condomínio e livro-razão](#taxa-do-condomínio-e-livro-razão)). `taxa do Asaas + comissão + líquido = valor pago`, sempre, e o líquido nunca fica negativo. Tudo fica **gravado na locação** quando o pagamento confirma (`taxaAsaas`, `taxaPlataforma`, `valorLiquido`), então o histórico não muda se o percentual mudar depois | `calcularRepasse` em `locacoes.service.ts`, `pagamentos.service.ts#confirmarPagamento`, `condominios.percentualComissao` |
 | O dono (e o síndico, com a comissão) recebe pelo saque manual: o Admin aprova, transfere o PIX por fora e marca como pago no painel, o Asaas não faz split nem subconta | `saques.service.ts`, ver [Saques](#saques) |
 | **Conferência periódica (rede de segurança do webhook):** a cada 30 s o backend consulta no Asaas as cobranças pendentes das últimas 2 semanas e confirma as já pagas. Idempotente com o webhook, se os dois chegarem, só o primeiro tem efeito. Só liga quando `ASAAS_API_KEY` está configurada | `pagamentos.service.ts#conferirPendentes`, `asaas.client.ts#buscarCobranca`, intervalo em `server.ts` |
 | Na mesma transação que passa a locação para `PAGA`, o pagamento grava no **livro-razão** o que entrou em cada conta (dono, síndicos ou USAI, registro do locatário); se gravar falhar, a locação não vira `PAGA` | `lancamentos.service.ts#registrarPagamentoConfirmado` |
@@ -97,27 +97,30 @@ transferido. Estados: `PENDENTE → APROVADO | REJEITADO`, e `APROVADO → PAGO`
 | **Admin marca como pago** depois de transferir o PIX: grava `pagoEm`, avisa o usuário e o saque aparece como "Pago" no extrato dele | `saques.service.ts#marcarComoPago`, `POST /api/saques/:id/pagar` |
 | Rejeição restaura o saldo automaticamente, não há saldo armazenado pra "corrigir" | `saques.service.ts#calcularSaldo` |
 | Toda decisão do Admin (aprovar, rejeitar, pagar) é registrada em log de auditoria | `saques.service.ts#registrarAuditoria` → `LogAuditoria` |
-| **Extrato do usuário**, montado do livro-razão: o que **entrou**: aluguel recebido (quem pagou, bruto − taxa = líquido, período, locação de origem) e, pro síndico, a **comissão do condomínio** (base de cálculo, percentual, divisão entre síndicos, quem alugou de quem), o que **saiu** (saques: em análise / aprovado / pago / rejeitado com motivo, chave PIX mascarada) e, numa seção à parte, o que ele **pagou** como locatário (com a quebra "quanto foi pro dono, quanto foi taxa" e "aguardando reembolso" no pagamento órfão). Do outro morador só sai o nome, nunca e-mail, CPF ou chave PIX | `saques.service.ts#extrato`, `GET /api/saques/extrato` |
+| **Extrato do usuário**, montado do livro-razão: o que **entrou**: aluguel recebido (quem pagou, valor pago − taxa do PIX − comissão do condomínio, se houver, = líquido, período, locação de origem) e, pro síndico, a **comissão do condomínio** (base de cálculo, percentual, divisão entre síndicos, quem alugou de quem), o que **saiu** (saques: em análise / aprovado / pago / rejeitado com motivo, chave PIX mascarada) e, numa seção à parte, o que ele **pagou** como locatário (com a quebra "quanto foi pro dono, quanto foi a taxa do PIX e quanto foi comissão" e "aguardando reembolso" no pagamento órfão). Do outro morador só sai o nome, nunca e-mail, CPF ou chave PIX | `saques.service.ts#extrato`, `GET /api/saques/extrato` |
 | Resumo no topo do extrato: disponível, aluguéis recebidos, comissões do condomínio (só quem recebe), já sacado, aprovado a caminho e em análise, os números batem com o saldo porque os dois usam o mesmo livro-razão | `ExtratoDTO.resumo` |
 
-> **Nota:** R$ 100 de locação viram R$ 90 sacáveis pelo dono; os R$ 10 de taxa entram na conta do
-> síndico (ou da USAI, se o condomínio não tem síndico ativo). A partir do instante em que o Asaas
-> confirma o pagamento. Ver [Pagamentos](#pagamentos-m3-asaas) e [Decisões Técnicas](Decisoes-Tecnicas).
+> **Nota:** R$ 100 de locação viram R$ 98,01 sacáveis pelo dono (descontada a taxa do PIX do Asaas). Se o condomínio
+> combinou uma comissão (por exemplo 10%), ela sai dessa parte e entra na conta do síndico (ou da USAI, se o condomínio não tem
+> síndico ativo): R$ 88,01 para o dono e R$ 10,00 de comissão. A partir do instante em que o Asaas confirma o pagamento. Ver
+> [Pagamentos](#pagamentos-m3-asaas) e [Decisões Técnicas](Decisoes-Tecnicas).
 
 ## Taxa do condomínio e livro-razão
 
-> Ideia do usuário: "o valor de 10% do condomínio poderia ir tudo para a conta do síndico, tudo
-> registrando de onde veio e pra que taxa; extrato detalhado, inclusive de qualquer usuário".
+> Ideia do usuário: "a comissão do condomínio poderia ir tudo para a conta do síndico, tudo registrando de onde veio e
+> pra que taxa; extrato detalhado, inclusive de qualquer usuário". A regra fixa de 10% foi retirada: o percentual é negociado
+> com cada síndico e definido só pelo Admin, e o padrão é 0%.
 
 | Descrição | Código |
 |---|---|
 | **Livro-razão** (`Lancamento`): cada centavo que entra numa conta vira um registro imutável com a origem (locação), a base de cálculo, o percentual aplicado e, nas comissões, em quantos síndicos foi dividida. Tipos: `ALUGUEL_RECEBIDO` (dono, líquido), `COMISSAO_CONDOMINIO` (síndico), `TAXA_PLATAFORMA` (USAI, `userId` nulo) e `ALUGUEL_PAGO` (locatário, informativo, não mexe no saldo) | [`lancamentos.service.ts`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/lancamentos/lancamentos.service.ts), `model Lancamento` |
-| Os **síndicos ativos do condomínio dividem os 10% igualmente**, em centavos (o que sobra vai, um centavo por vez, pros primeiros, a soma fecha sempre). **Sem síndico ativo, a taxa fica com a USAI** e o registro diz isso | `lancamentos.service.ts#dividirTaxa` |
-| A soma do que entra nas contas (líquido + comissões/taxa) é sempre igual ao que o locatário pagou | testado em `lancamentos.service.test.ts` |
+| Quando há comissão, os **síndicos ativos do condomínio a dividem igualmente**, em centavos (o que sobra vai, um centavo por vez, pros primeiros, a soma fecha sempre). **Sem síndico ativo, a taxa fica com a USAI** e o registro diz isso | `lancamentos.service.ts#dividirTaxa` |
+| Sem comissão (percentual 0), só o dono e o registro informativo do locatário são lançados: nada vai para o síndico nem para a USAI. A soma do que entra nas contas mais a taxa do Asaas é sempre igual ao que o locatário pagou | testado em `lancamentos.service.test.ts` |
 | Aluguéis pagos **antes** da mudança não foram alterados: a migration criou os lançamentos deles com a taxa na conta da USAI (saldos idênticos antes e depois) | `prisma/migrations/*_lancamentos` |
 | O síndico recebe aviso a cada comissão, tem **Saques** no menu e pede o saque no mesmo fluxo dos moradores (Admin aprova e paga) | `pagamentos.service.ts`, `AppShell.tsx` |
 | **Admin vê o extrato completo de QUALQUER usuário** (busca por nome/e-mail; chave PIX sem máscara, pois ele a usa pra pagar) e a **conta da USAI** (tudo que ficou com a plataforma, linha a linha, com origem e taxa). Cada um vê só o próprio; síndico e morador recebem 403 nessas rotas | `admin.service.ts#listarUsuarios` / `#extratoPlataforma`, `GET /api/admin/usuarios`, `/usuarios/:id/extrato`, `/plataforma/extrato` |
-| O resumo financeiro do Admin mostra a taxa **repassada aos síndicos** e a **retida pela USAI** | `admin.service.ts#resumoFinanceiro` |
+| O Admin **define a comissão de cada condomínio** na aba Condomínios (janela "Comissão": vírgula aceita, de 0 a 100, até 2 casas; o servidor valida de novo). Vale para os aluguéis pagos dali em diante | `PATCH /api/admin/condominios/:id`, `admin.schemas.ts`, `ComissaoDoCondominio.tsx` |
+| O resumo financeiro do Admin mostra a comissão **repassada aos síndicos** e a **retida pela USAI** | `admin.service.ts#resumoFinanceiro` |
 
 ## Retirada e devolução (termo de responsabilidade e aceite)
 
@@ -248,7 +251,7 @@ O valor de cada período é meses × mensalidade, menos o desconto, arredondado 
 |---|---|
 | Síndico lista os moradores vinculados ao próprio condomínio | [`sindico.service.ts#listarMoradores`](https://github.com/gustavovieiira/TCC-USAI2.0/blob/main/apps/backend/src/modules/sindico/sindico.service.ts) |
 | Síndico acompanha as locações ativas do condomínio | `sindico.service.ts#listarLocacoesAtivas` |
-| Síndico recebe a **comissão** dos 10% de cada aluguel pago no condomínio, vê o extrato detalhado (com origem e taxa) e saca pelo mesmo fluxo dos moradores | `lancamentos.service.ts`, `SaquesPage.tsx` |
+| Síndico recebe a **comissão** combinada para o condomínio (um percentual de cada aluguel pago, se o Admin definiu um; o padrão é 0%), vê o extrato detalhado (com origem e taxa) e saca pelo mesmo fluxo dos moradores | `lancamentos.service.ts`, `SaquesPage.tsx` |
 | **Convidar moradores**: o painel mostra o link completo de cadastro e o PIN, com botões para copiar cada um e uma mensagem de convite pronta | `ConviteMoradores.tsx` |
 | **Plano**: nome e período, moradores usados × limite (barra de uso), vencimento, aviso 7 dias antes, PIX da renovação com troca de período | `CartaoAssinatura.tsx`, `assinaturas.service.ts#obterPainel` |
 | Síndico gerencia o PIN de acesso do condomínio | `sindico.service.ts#atualizarPin` |
@@ -271,7 +274,7 @@ O valor de cada período é meses × mensalidade, menos o desconto, arredondado 
 
 | Tela | Descrição | Código |
 |---|---|---|
-| Tela inicial (pública) | Explica a plataforma: itens, serviços e ajuda entre vizinhos (pelo Mural), como funciona, **segurança em cada negociação** (só vizinhos, aprovação do dono, PIX confirmado, termo, aceite com senha, documento e histórico), **quem responde pelo material alugado** (cláusulas do termo), os **10% de cada locação que ficam com o condomínio** (exemplo de R$ 100 = R$ 90 + R$ 10), planos e preços com calculador, perguntas frequentes e chamadas para contratar. Só afirma o que o sistema faz hoje | `LandingPage.tsx`, `PlanosPrecos.tsx` |
+| Tela inicial (pública) | Explica a plataforma: itens, serviços e ajuda entre vizinhos (pelo Mural), como funciona, **segurança em cada negociação** (só vizinhos, aprovação do dono, PIX confirmado, termo, aceite com senha, documento e histórico), **quem responde pelo material alugado** (cláusulas do termo), a possibilidade de o **condomínio ganhar uma comissão combinada** (seção "O condomínio também pode ganhar", com o exemplo de R$ 100 num condomínio que combinou 10%: R$ 88,01 + R$ 10,00 + R$ 1,99 de taxa do PIX; a comissão pode ser zero), planos e preços com calculador, perguntas frequentes e chamadas para contratar. Só afirma o que o sistema faz hoje | `LandingPage.tsx`, `PlanosPrecos.tsx` |
 | Contratar | Plano (linhas compactas com limite de moradores e preço), período (seletor de uma linha com o desconto e o valor por mês), dados do condomínio e do síndico em duas colunas, resumo com o valor e a economia; no celular, o total aparece antes da declaração | `ContratarPage.tsx` |
 | Acompanhar contratação | Valor e link do PIX; consulta o status a cada 5 s e, confirmado, avisa que o acesso foi enviado por e-mail (com reenvio) | `AcompanharContratacaoPage.tsx` |
 | Criar senha | Destino do link do e-mail: define a primeira senha e entra direto no painel do síndico; explica que o login daqui em diante é pelo e-mail e a senha, e leva à página Entrar | `DefinirSenhaPage.tsx` |
@@ -296,7 +299,7 @@ telas do próprio papel (`RoleRoute` redireciona se não bate), mais `/perfil`, 
 resolve pra onde vai o login, o clique no logo "USAI" e o fallback do `RoleRoute` (Admin USAI, que
 ainda não acessa o Mural, cai no próprio painel). Layout até 1536 px de largura, com listas de altura limitada e rolagem própria (`ListaRolavel`) e filtros com contagem (`FiltroChips`). Layout responsivo: nav superior no desktop, barra
 de navegação inferior fixa no mobile. Identidade visual própria ("A Fachada"), ver
-[Decisões Técnicas](Decisoes-Tecnicas#identidade-visual-a-fachada). 449 testes (Vitest + Testing Library); o backend tem 737 testes (Jest + Supertest) e o
+[Decisões Técnicas](Decisoes-Tecnicas#identidade-visual-a-fachada). 472 testes (Vitest + Testing Library); o backend tem 755 testes (Jest + Supertest) e o
 SonarCloud mantém o quality gate verde com cobertura de código novo acima de 90% (meta do playbook:
 25%).
 
@@ -311,16 +314,10 @@ salvar em PDF, sem biblioteca extra. Só operação concluída (saque pago, alug
 
 ## Pendente
 
-- **Registrar o webhook do Asaas**: exige URL pública, então acontece no deploy. Enquanto isso a
-  conferência periódica confirma os pagamentos (validada ponta a ponta no sandbox do Asaas).
-- **Deploy em nuvem pública**: ver [Deploy](Deploy). Antes dele, definir `CORS_ORIGINS` com a URL do
-  front (o padrão só libera o front local).
-- **E-mail de verdade**: configurar `SMTP_*`, `MAIL_FROM` e `APP_URL` no ambiente do deploy; sem isso o
-  link de acesso do síndico só aparece no log do servidor. Hoje o envio usa uma conta Gmail com senha de app
-  (e o primeiro e-mail caiu no spam): para produção, usar um domínio próprio com SPF, DKIM e DMARC.
-- **Testar o Asaas em produção** com o plano de teste de R$ 5,00 (ligar `PLANO_TESTE_ATIVO` só durante o
-  teste), ver [Deploy](Deploy).
+- **Plano de teste de R$ 5,00 ligado em produção** (`PLANO_TESTE_ATIVO=true`) para os testes com PIX de verdade; **desligar ao
+  terminar**, senão qualquer visitante pode contratar um condomínio por R$ 5 (ver [Deploy](Deploy)).
 - **Agendamento e pagamento de serviços**: o catálogo de serviços é uma vitrine com conversa; pedido,
   agenda e PIX para serviços não existem (decisão de projeto, ver [Decisões Técnicas](Decisoes-Tecnicas#serviços-no-catálogo-vitrine-e-conversa-sem-pix)).
 - **Cancelamento de assinatura**: ainda não existe. PIX Automático (cobrança recorrente sem ação do
   síndico) também ficou como melhoria futura.
+- **Revogar a senha de app do Gmail** usada nos testes (já não está no servidor, mas continua válida na conta Google).
