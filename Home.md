@@ -57,12 +57,12 @@ agora, até a **retirada e a devolução do item com termo de responsabilidade e
 Admin vê o extrato de qualquer usuário), **chat único em Conversas**, **saques em duas etapas** com
 recibo, **notificações persistidas**, documentos numerados com histórico, retificações e
 **verificação de integridade**, **logo oficial** configurável pelo Admin, painel do síndico, painel do
-Admin USAI e o Mural. O que falta é o deploy em nuvem (e, nele, registrar o webhook do Asaas,
-configurar `CORS_ORIGINS` e revisar juridicamente os termos). O **frontend cobre o mesmo conjunto**,
+Admin USAI e o Mural. O que falta é o deploy em nuvem (e, nele, registrar o webhook do Asaas e
+configurar `CORS_ORIGINS`). O **frontend cobre o mesmo conjunto**,
 com uma **identidade visual própria**, "A Fachada": um prédio brasileiro visto à noite, em que cada janela
 acesa é um vizinho com algo para emprestar (paleta petróleo, coral e açafrão; Bricolage Grotesque nos
 títulos; ver [Decisões Técnicas](Decisoes-Tecnicas#identidade-visual-a-fachada)). Listas e extratos têm
-**filtros com contagem**, a tela inicial tem um rodapé de suporte completo e a aplicação roda em **Node 24**. A **segurança** foi reforçada (limites de tentativas, sessões que podem ser derrubadas, política de conteúdo, uploads conferidos) e a **LGPD** entrou no produto: Termos de Uso e Política de Privacidade, aceite registrado, cópia dos dados e exclusão da conta por anonimização (ver [Decisões Técnicas](Decisoes-Tecnicas#segurança-da-informação-o-servidor-não-sobe-inseguro)). O isolamento lógico entre condomínios (RNF06) foi auditado
+**filtros com contagem**, a tela inicial tem um rodapé de suporte completo e a aplicação roda em **Node 24**. A **segurança** foi reforçada (limites de tentativas, sessões que podem ser derrubadas, política de conteúdo, uploads conferidos) e a **LGPD** entrou no produto: Termos de Uso e Política de Privacidade, aceite registrado, cópia dos dados e exclusão da conta por anonimização (ver [Decisões Técnicas](Decisoes-Tecnicas#segurança-da-informação-o-servidor-não-sobe-inseguro)). Os Termos deixam claro que a **USAI fica por fora da responsabilidade pelos itens** (quem empresta e quem aluga resolvem entre si), o aceite é pedido **uma só vez, antes de criar a conta**, e a pessoa vê no perfil a data em que aceitou. O catálogo também recebe **serviços** (eletricista, maquiadora, unha...), em formato de vitrine com conversa, e os posts do **Mural aceitam até 4 fotos**. A sessão agora **se renova sozinha**, sem pedir novo login a cada 15 minutos. O isolamento lógico entre condomínios (RNF06) foi auditado
 ponta a ponta, nenhuma violação encontrada. Ver [Requisitos Funcionais](Requisitos-Funcionais) para
 o detalhamento módulo a módulo.
 

@@ -487,9 +487,9 @@ para o log com o código do erro.
 
 A pedido do autor, a tela pública passou a explicar a plataforma, a segurança e os 10% do condomínio. A regra
 foi **afirmar só o que existe**: sem depoimentos nem números de usuários (seriam inventados) e sem promessa de
-validade jurídica do termo (os textos ainda são modelo). Serviços como eletricista e maquiadora aparecem como o
-que são hoje: pedidos e ofertas pelo **Mural**, combinados pelo chat privado. Um catálogo de serviços com
-preço e agendamento seria uma funcionalidade nova, e prometê-la antes de existir criaria um risco na banca.
+validade jurídica do termo. Serviços como eletricista e maquiadora aparecem como o que são: uma **vitrine** no
+catálogo, combinada pelo chat privado, sem pedido nem pagamento pela plataforma (ver
+[Serviços no catálogo](#serviços-no-catálogo-vitrine-e-conversa-sem-pix)).
 
 ## Listas com rolagem própria e filtros com contagem
 
@@ -579,5 +579,49 @@ ou crítica; o Dependabot abre PRs semanais. Sobram avisos de nível baixo e mod
   parte de cada transação. A exclusão pede a senha e é barrada enquanto houver locação em andamento, saque em aberto,
   saldo a sacar ou assinatura de condomínio sob a responsabilidade da pessoa, para ninguém ficar sem destino para o
   dinheiro. Administradores não se excluem por aqui.
-- **O que falta:** os textos são modelo e precisam de revisão jurídica antes de uso comercial; o contato do titular
-  hoje é o e-mail de suporte.
+- **Aceite uma vez só:** o aceite é pedido antes de criar a conta e fica registrado no usuário, com data e versão, e
+  aparece no perfil. Contas de síndico criadas pelo Admin não passam pelo cadastro e ficam sem esse registro.
+- **Contato do titular:** hoje é o e-mail de suporte.
+
+## A USAI fica por fora da responsabilidade pelos itens
+
+A plataforma conecta vizinhos, mas não é parte do empréstimo. A seção 5 dos Termos diz que perda, furto, roubo, dano,
+defeito, atraso e qualquer prejuízo ligado ao item são de responsabilidade **exclusiva de quem empresta e de quem
+aluga**, que resolvem entre si, de comum acordo (conserto, substituição, pagamento do valor, desconto, perdão ou outra
+solução). A USAI não media, não decide, não garante e não oferece seguro nem caução; se as partes quiserem, o síndico
+pode ajudar como mediador. O mesmo sentido está nas cláusulas do termo de retirada e devolução (nova versão, migration
+`20261109100000_termo_locacao_usai_fora_da_relacao`) e no **aviso curto** (`AvisoResponsabilidade`) mostrado ao pedir e
+ao anunciar, com link para a regra completa. Foi uma decisão do autor, para não responder por itens danificados ou
+roubados.
+
+## Serviços no catálogo: vitrine e conversa, sem PIX
+
+Moradores podem anunciar serviços (eletricista, maquiagem, unha, aulas...), cobrando por hora ou por serviço. Entre
+"vitrine + conversa" e "serviço com pedido e pagamento", ficou a primeira: quem se interessa fala com quem presta pelo
+chat e combinam data e pagamento por fora. Motivos: o fluxo de locação (retirada, devolução, termo, PIX, taxa) foi feito
+para um objeto que muda de mãos e não faz sentido para uma hora de trabalho; cobrar pela plataforma traria
+responsabilidade sobre a qualidade do serviço; e a USAI fica fora, como nos itens (item 5.7 dos Termos).
+
+No modelo, o anúncio ganhou `tipo` (`ITEM` ou `SERVICO`) e `unidadeCobranca` (`DIA`, `HORA`, `SERVICO`) numa migration
+aditiva (`20261109200000_catalogo_de_servicos`): o que já existia continua sendo item por dia. O piso de R$ 5,00 vale só
+para item, porque vem do PIX; serviço não passa por PIX. O servidor protege a regra: pedir locação de um serviço devolve
+400 `SERVICO_NAO_ALUGAVEL`, mesmo que alguém chame a API direto.
+
+## A sessão se renova sozinha
+
+O token de acesso dura 15 minutos, e o front nunca usava o token de renovação: passado esse tempo toda tela mostrava
+"Token inválido ou expirado" até a pessoa sair e entrar de novo. Agora o cliente HTTP trata a resposta 401 com o código
+`TOKEN_INVALIDO`: renova com o token de renovação e repete a chamada. Várias chamadas vencidas ao mesmo tempo
+**compartilham uma única renovação** (senão uma consumiria o token das outras). Se a renovação falha, a sessão é
+limpa e a pessoa volta ao login. O código `TOKEN_INVALIDO` existe para o front não confundir token vencido com "senha
+incorreta" (que também é 401), e o socket lê o token de novo a cada conexão, em vez de guardar o antigo.
+
+## Fotos no Mural
+
+O post aceita até 4 fotos, com as mesmas defesas dos anúncios: o servidor lê os primeiros bytes e só aceita JPEG, PNG
+ou WebP de verdade (um HTML com extensão `.png` é recusado e apagado) e o post só aceita endereços de
+`/uploads/mural/`, nunca de outro site (que serviria para rastrear quem abre o post). A foto é enviada primeiro e o post
+leva só os endereços, guardados na coluna JSON `pedidos.imagens` (migration `20261109300000_mural_com_imagens`). Para
+não deixar arquivo esquecido no disco, excluir um post apaga as fotos dele, e a exclusão de conta (LGPD) apaga as fotos
+dos posts e dos anúncios da pessoa. Essa limpeza (`removerArquivosDeUpload`) resolve o caminho e só apaga dentro da pasta
+de uploads, então um endereço adulterado como `../../` não consegue apagar nada fora dela.

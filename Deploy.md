@@ -105,7 +105,7 @@ oficial** (aba Identidade), enquanto isso valem os textos modelo e a marca padr�
 **Atenção pro dia do deploy:** o upload de fotos de item (`POST /api/itens/upload-imagem`) grava em
 disco local (`apps/backend/uploads/`, configurável via env `UPLOADS_DIR`), precisa de um **volume
 persistente** montado nesse caminho, senão as fotos somem a cada novo deploy/restart do container.
-O mesmo vale pra **logo oficial** (`uploads/marca/`).
+O mesmo vale pras **fotos do Mural** (`uploads/mural/`) e pra **logo oficial** (`uploads/marca/`).
 
 **Antes de abrir para o público:**
 
