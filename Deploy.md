@@ -69,7 +69,8 @@ docker compose up -d prometheus grafana
   `infra/grafana/`), sem precisar configurar nada na UI.
 
 > **Em produção** o Grafana fica em `https://monitor.usainet.com.br`, com login próprio (usuário `admin` e uma
-> senha aleatória guardada no `.env` do servidor); o Prometheus não tem porta publicada. Ver [Produção](#produção-no-ar-em-httpsusainetcombr).
+> senha aleatória guardada no `.env` do servidor); o Prometheus não tem porta publicada. Ver [Produção](#produção-no-ar-em-httpsusainetcombr)
+> e [Monitoramento em produção](#monitoramento-em-produção-quatro-painéis-em-português) abaixo.
 
 > **Atenção:** o alvo `backend:3000` do Prometheus só existe quando o backend também roda como
 > container Docker (`docker compose up -d` incluindo o serviço `backend`). Se você estiver rodando o
@@ -86,7 +87,9 @@ A USAI roda num servidor da **DigitalOcean** (Ubuntu 22.04, 1 vCPU, 2 GB de RAM,
 internet ── 80/443 ──> Caddy (HTTPS automático)
                          ├── /api, /uploads, /socket.io ──> backend (Node) ──> MySQL
                          ├── resto ────────────────────────> frontend (nginx com CSP)
-                         └── monitor.usainet.com.br ───────> Grafana ──> Prometheus ──> backend /metrics
+                         └── monitor.usainet.com.br ───────> Grafana ──> Prometheus ─┬─> backend /metrics
+                                                                                  ├─> node-exporter (o servidor)
+                                                                                  └─> cAdvisor (cada contêiner)
 ```
 
 - **Um só endereço para tudo.** O Caddy separa por caminho, então o front e a API ficam na mesma origem (sem CORS entre
@@ -100,6 +103,26 @@ internet ── 80/443 ──> Caddy (HTTPS automático)
   `/opt/usai/infra/producao/.env` (permissão 600, fora do Git). O modelo é `infra/producao/.env.example`.
 - **Backup diário** (03:30) do banco e das fotos enviadas, com 7 dias de histórico, em `/opt/usai/backups`
   (`infra/producao/backup.sh`).
+
+### Monitoramento em produção: quatro painéis em português
+
+O Grafana abre na **Visão geral** e tem um menu "Painéis da USAI" para os outros. Todos têm um texto de ajuda no topo, uma descrição ("i") em cada
+gráfico (o que mede, o que é normal e o que fazer) e cores de alerta (verde, amarelo, vermelho).
+
+| Painel | O que mostra |
+|---|---|
+| **Visão geral** | Está no ar? (backend, servidor, contêineres), requisições por minuto, erros 5xx, velocidade (p95), CPU, memória, disco e swap do servidor, memória e CPU de cada contêiner |
+| **Servidor (infraestrutura)** | Ligado há, carga por processador, mortes por falta de memória, CPU por tipo (user, system, iowait, steal), memória e swap, disco usado e livre com **previsão de espaço em 7 dias**, leitura e escrita no disco, tráfego de rede, processos |
+| **Contêineres** | O que cada peça faz e o que acontece se ela cair; memória (em bytes e em % do teto), CPU, reinícios, mortes por memória, tempo ligado e rede de cada contêiner |
+| **API (backend)** | Requisições (24 h, por minuto e por rota), resultado por classe (2xx a 5xx), p50, p95 e p99, rotas mais lentas, erros 5xx por rota, acessos negados (401/403), bloqueios por excesso (429), memória, event loop e coleta de lixo |
+
+Os dados vêm de `infra/producao/prometheus.yml`, que coleta o **backend**, o **node-exporter** (lê o `/proc` e o `/sys` da máquina) e o **cAdvisor** (lê os
+cgroups e o Docker). Os dois exportadores não têm porta aberta (limites de memória de 48 MB e 160 MB). Os painéis ficam em `infra/grafana/dashboards/` e
+são recarregados a cada deploy.
+
+Cuidados que valem para quem for repetir isso: o cAdvisor precisa de `cgroup: host` (com cgroup v2 ele só enxerga o próprio espaço de cgroups) e de uma
+versão recente (a 0.49 não lista os contêineres do Docker 29; a 0.60 lista); e a rede da **placa do servidor** não é lida pelo node-exporter em contêiner
+sem a rede do host, então o painel mostra o tráfego somado dos contêineres.
 
 ### Entrega automática (CD)
 

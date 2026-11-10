@@ -38,7 +38,7 @@ ambiente privado por condomínio.
 | Pagamentos | Asaas (PIX; sandbox no desenvolvimento, produção no ar), ver [Requisitos Funcionais](Requisitos-Funcionais#pagamentos-m3-asaas) |
 | Infraestrutura | Docker + Docker Compose; produção na DigitalOcean com Caddy (HTTPS automático) |
 | CI/CD | GitHub Actions |
-| Observabilidade | Prometheus + Grafana |
+| Observabilidade | Prometheus + Grafana (4 painéis em português) + node-exporter (servidor) + cAdvisor (contêineres) |
 | Testes | Jest + Supertest (backend) · Vitest + Testing Library (frontend) |
 
 ## Navegue pela Wiki

@@ -29,6 +29,13 @@ Um item removido pode ter locações no histórico; apagar o registro quebraria 
 É item obrigatório do playbook ("observabilidade") e roda de graça em Docker junto do resto da stack,
 sem depender de conta em serviço externo.
 
+**Painéis explicativos e a infraestrutura do servidor.** O primeiro painel só mostrava o backend, em gráficos sem explicação. Em produção o monitoramento
+ficou em quatro painéis em português (Visão geral, Servidor, Contêineres e API), cada um com texto de ajuda e uma descrição em cada gráfico dizendo o que
+mede, o que é normal e o que fazer, porque quem olha na banca ou no dia a dia nem sempre sabe ler uma métrica. A máquina é pequena (1 processador, 2 GB, 50 GB),
+então os sinais que mais importam são a memória disponível, a carga por processador, o espaço de disco (com previsão de 7 dias) e as mortes por falta de
+memória, e eles ganharam destaque. Os painéis são gerados e conferidos antes de ir ao ar: cada consulta de cada painel foi testada pelo próprio Grafana numa
+cópia isolada no servidor, o que achou uma consulta vazia e o cAdvisor antigo que não enxergava os contêineres do Docker 29.
+
 ## Chat em tempo real via WebSocket reaproveitando o JWT do REST
 
 O módulo de conversas (`apps/backend/src/modules/conversas/`) expõe o histórico via REST, mas o
