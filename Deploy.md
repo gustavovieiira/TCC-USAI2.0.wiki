@@ -201,6 +201,9 @@ O mesmo vale pras **fotos do Mural** (`uploads/mural/`) e pra **logo oficial** (
 
 ## Testar o Asaas em produção (plano de teste de R$ 5,00)
 
+> **Estado atual:** o plano de teste está **desligado** em produção (`PLANO_TESTE_ATIVO=false`) e só é ligado de propósito,
+> quando se quer repetir esta validação.
+
 O Asaas **recusa cobranças abaixo de R$ 5,00** (por isso o plano de teste custa R$ 5,00, e não R$ 2,00).
 Para validar a conta de produção gastando o mínimo:
 

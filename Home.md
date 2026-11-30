@@ -47,11 +47,12 @@ ambiente privado por condomínio.
   implementado, com link direto para o código.
 - **[Arquitetura](Arquitetura)**: diagramas C4 (contexto e containers).
 - **[Decisões Técnicas](Decisoes-Tecnicas)**: por que o projeto foi construído do jeito que foi.
-- **[Deploy](Deploy)**: como rodar o projeto hoje (local) e o que falta para produção.
+- **[Deploy](Deploy)**: como rodar o projeto localmente e como ele está publicado em produção.
+- **[Testes e Qualidade](Testes-e-Qualidade)**: cobertura de testes, esteira de CI/CD, análise estática e monitoramento.
 
 ## Status atual
 
-Em desenvolvimento. O backend cobre o RFC e o que veio do uso real: autenticação, catálogo de itens
+Versão final do Portfólio 2026/2 (entrega em 30/11/2026), **no ar em produção**. O backend cobre o RFC e o que veio do uso real: autenticação, catálogo de itens
 (com identificação do bem), locações (da solicitação até o **pagamento via Asaas/PIX** e,
 agora, até a **retirada e a devolução do item com termo de responsabilidade e aceite**), o **valor do
 aluguel indo para o dono, menos a taxa do PIX do Asaas**, com uma **comissão opcional por condomínio** (definida só pelo Admin, padrão 0%) repassada ao síndico, registrada num **livro-razão** com extrato detalhado (e o

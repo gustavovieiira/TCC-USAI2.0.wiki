@@ -5,3 +5,4 @@
 - [Arquitetura](Arquitetura)
 - [Decisões Técnicas](Decisoes-Tecnicas)
 - [Deploy](Deploy)
+- [Testes e Qualidade](Testes-e-Qualidade)
