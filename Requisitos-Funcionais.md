@@ -305,7 +305,7 @@ resolve pra onde vai o login, o clique no logo "USAI" e o fallback do `RoleRoute
 ainda não acessa o Mural, cai no próprio painel). Layout até 1536 px de largura, com listas de altura limitada e rolagem própria (`ListaRolavel`) e filtros com contagem (`FiltroChips`). Layout responsivo: nav superior no desktop, barra
 de navegação inferior fixa no mobile. Identidade visual própria ("A Fachada"), ver
 [Decisões Técnicas](Decisoes-Tecnicas#identidade-visual-a-fachada). 537 testes (Vitest + Testing Library, 87,22% de cobertura); o backend tem 795 testes (Jest + Supertest, 97,66%) e o
-SonarCloud mantém o quality gate verde (metas do playbook: 75% no backend e 25% no frontend). Detalhes e como rodar
+SonarCloud analisa o código a cada execução do CI (metas do playbook: 75% no backend e 25% no frontend). Detalhes e como rodar
 em [Testes e Qualidade](Testes-e-Qualidade).
 
 ### Recibo e detalhes
