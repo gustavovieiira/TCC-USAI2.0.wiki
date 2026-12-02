@@ -39,9 +39,10 @@ publica as imagens no GitHub Container Registry e atualiza o servidor por SSH (v
 ## Análise estática
 
 O **SonarCloud** analisa o código a cada execução do CI (projeto `gustavovieiira_TCC-USAI2.0`, <https://sonarcloud.io/project/overview?id=gustavovieiira_TCC-USAI2.0>).
-Situação na última análise (30/11/2026): cobertura de **90,5%**, **0 vulnerabilidades**, **0 *code smells*** e **0 *security hotspots***. Há **3 bugs de
-confiabilidade em aberto** (regra S9383, promessas sem tratamento de erro, em `AppShell.tsx`, `NotificacoesPage.tsx` e `useConversaNotifications.ts`),
-que deixam o *quality gate* em vermelho. Os avisos já corrigidos estão registrados em [Decisões Técnicas](Decisoes-Tecnicas).
+Situação na última análise (02/12/2026): *quality gate* **aprovado**, cobertura de **90,5%**, **0 bugs**, **0 vulnerabilidades**, **0 *code smells*** e
+**0 *security hotspots***. O gate chegou a ficar reprovado por 3 bugs de confiabilidade (regra S9383, promessas do `navigate` sem tratamento de erro,
+em `AppShell.tsx`, `NotificacoesPage.tsx` e `useConversaNotifications.ts`); foram corrigidos com `void` em 3 linhas. Os avisos já corrigidos estão
+registrados em [Decisões Técnicas](Decisoes-Tecnicas).
 
 ## Monitoramento
 
