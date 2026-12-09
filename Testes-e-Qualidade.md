@@ -1,6 +1,6 @@
 # Testes e Qualidade
 
-Medido em 24/11/2026, rodando cada suíte sozinha. Os números mudam a cada entrega; o CI recalcula a cada push.
+Cobertura medida em 24/11/2026, rodando cada suíte sozinha (as mudanças posteriores foram correções de segurança e de interface, sem alterar a contagem de testes). Os números mudam a cada entrega; o CI recalcula a cada push.
 
 ## Cobertura de testes
 
@@ -43,6 +43,17 @@ Situação na última análise (02/12/2026): *quality gate* **aprovado**, cobert
 **0 *security hotspots***. O gate chegou a ficar reprovado por 3 bugs de confiabilidade (regra S9383, promessas do `navigate` sem tratamento de erro,
 em `AppShell.tsx`, `NotificacoesPage.tsx` e `useConversaNotifications.ts`); foram corrigidos com `void` em 3 linhas. Os avisos já corrigidos estão
 registrados em [Decisões Técnicas](Decisoes-Tecnicas).
+
+## Dependências
+
+O CI roda `npm audit` das dependências de produção. Em 02/12/2026 ele apontou vulnerabilidades altas no Socket.IO e no `ws` (usados no chat e
+nas notificações em tempo real); as dependências foram atualizadas e o `npm audit` voltou a passar sem alertas altos. O Dependabot segue abrindo
+PRs semanais de atualização.
+
+## Demonstração (Demo Day)
+
+Para o Demo Day há contas de demonstração em produção (cabeçalho "USAI TESTE TCC" e logo atualizada pelo Admin, sem alterar o código da
+plataforma). Elas são desativadas depois do evento.
 
 ## Monitoramento
 

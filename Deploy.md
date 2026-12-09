@@ -149,12 +149,12 @@ que não foi possível na rede de desenvolvimento, passou a ser feito pelo GitHu
   25, 465 e 587 de saída. O domínio foi verificado no Resend com DKIM (`resend._domainkey`), dois CNAME de retorno (`rsend` e `send`) e DMARC
   (`_dmarc`), todos no DNS da DigitalOcean.
 - **Conta de Admin de produção** criada por um script que pede a senha no terminal do servidor (o seed não cria Admin).
-- **Plano de teste de R$ 5,00 ligado** (`PLANO_TESTE_ATIVO=true`) durante os testes com PIX real: **desligar depois**.
+- **Plano de teste de R$ 5,00**: ficou ligado (`PLANO_TESTE_ATIVO=true`) só durante os testes com PIX real e está **desligado** desde 11/11/2026.
 
 ### Ainda falta
 
-- Desligar o plano de teste, revogar a senha de app do Gmail usada nos testes (já não está no servidor) e, antes da banca, decidir se os
-  dados de teste (condomínios, síndico e morador de teste) ficam ou saem do banco.
+- Revogar a senha de app do Gmail usada nos testes (já não está no servidor) e, depois do Demo Day, desativar as contas de demonstração e
+  decidir se os dados de teste (condomínios, síndico e morador de teste) ficam ou saem do banco.
 
 ### Variáveis de ambiente (referência)
 
